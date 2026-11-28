@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json;
+
+namespace PilotProfile
+{
+    /// <summary>Per-airframe career totals, keyed by the in-game display name.</summary>
+    [Serializable]
+    public class AircraftStats
+    {
+        public string name;
+        public string jsonKey;
+        public int sorties;
+        public int kills;
+        public int deaths;
+        public float seconds;
+        public float meters;
+        public float topSpeed; // m/s
+    }
+
+    /// <summary>What the player did while flying for one side. Side is "BDF" or "PALA".</summary>
+    [Serializable]
+    public class FactionStats
+    {
+        public string side;
+        public int killsAircraft, killsVehicle, killsBuilding, killsShip;
+        public int nukes, stealthKills, cleanSorties5;
+        public float flightSeconds;
+
+        [JsonIgnore]
+        public int TotalKills => killsAircraft + killsVehicle + killsBuilding + killsShip;
+    }
+
+    [Serializable]
+    public class SortieRecord
+    {
+        public string aircraft;
+        public string side;
+        public int kills;
+        public bool died;
+        public float seconds;
+        public string endedUtc;
+    }
+
+    [Serializable]
+    public class UnlockState
+    {
+        public string id;
+        public int tier;          // 1-based; titles are always 1
+        public string unlockedUtc;
+    }
+
+    [Serializable]
+    public class CountEntry
+    {
+        public string key;
+        public int count;
+    }
+
+    /// <summary>Mission-file type ID (UnitDefinition.jsonKey) to in-game name, e.g. COIN to Cricket.</summary>
+    [Serializable]
+    public class NameEntry
+    {
+        public string jsonKey;
+        public string displayName;
+    }
+
+    /// <summary>
+    /// Career stats, saved with the game's bundled Newtonsoft.Json. Unity's JsonUtility
+    /// silently drops lists of plugin-defined classes, so it can't be used here.
+    /// Fields added in later versions default to 0/empty, so older files still load.
+    /// </summary>
+    [Serializable]
+    public class Stats
+    {
+        public int version = 2;
+
+        // Combat (kills credited to the local player's current aircraft)
+        public int killsAircraft, killsVehicle, killsBuilding, killsShip, killsMissile;
+        public int teamkills;
+        public int killsTank, killsAirDefence, killsCarrier, killsHelicopter, killsBomber, killsStealth;
+        public int cricketAirKills;
+        public List<CountEntry> killsByUnit = new List<CountEntry>();
+
+        // Losses
+        public int deaths, deathsShotDown, deathsOther, ejections;
+
+        // Nuclear
+        public int nukes;
+        public float nukeKilotonsTotal, nukeKilotonsMax;
+
+        // Flight
+        public int sorties;
+        public float flightSeconds, metersFlown;
+        public float topSpeed; // m/s
+        public string topSpeedAircraft = "";
+
+        // Sorties
+        public int bestSortieKills;
+        public int survivalStreak, bestSurvivalStreak;
+        public SortieRecord currentSortie;
+        public List<SortieRecord> recentSorties = new List<SortieRecord>();
+
+        public List<AircraftStats> aircraft = new List<AircraftStats>();
+        public List<FactionStats> factions = new List<FactionStats>();
+        public List<NameEntry> unitNames = new List<NameEntry>();
+
+        // Unlocks
+        public string equippedTitle = "recruit";
+        public List<UnlockState> unlocks = new List<UnlockState>();
+
+        [JsonIgnore]
+        public int TotalKills => killsAircraft + killsVehicle + killsBuilding + killsShip;
+
+        public AircraftStats Aircraft(string name)
+        {
+            var a = aircraft.Find(x => x.name == name);
+            if (a == null)
+            {
+                a = new AircraftStats { name = name };
+                aircraft.Add(a);
+            }
+            return a;
+        }
+
+        public FactionStats Faction(string side)
+        {
+            var f = factions.Find(x => x.side == side);
+            if (f == null)
+            {
+                f = new FactionStats { side = side };
+                factions.Add(f);
+            }
+            return f;
+        }
+
+        /// <summary>Read-only lookup: returns an empty record instead of adding one.</summary>
+        public FactionStats Peek(string side) => factions.Find(x => x.side == side) ?? new FactionStats { side = side };
+
+        public int UnlockedTier(string id) => unlocks.Find(x => x.id == id)?.tier ?? 0;
+
+        public void Count(List<CountEntry> list, string key)
+        {
+            var e = list.Find(x => x.key == key);
+            if (e == null) list.Add(new CountEntry { key = key, count = 1 });
+            else e.count++;
+        }
+
+        public void RecordName(string jsonKey, string displayName)
+        {
+            if (string.IsNullOrEmpty(jsonKey) || unitNames.Exists(x => x.jsonKey == jsonKey)) return;
+            unitNames.Add(new NameEntry { jsonKey = jsonKey, displayName = displayName });
+        }
+
+        /// <summary>Close the running sortie: streaks, best-of records, recent-sorties strip.</summary>
+        public void EndSortie()
+        {
+            var s = currentSortie;
+            if (s == null) return;
+            currentSortie = null;
+            s.endedUtc = DateTime.UtcNow.ToString("o");
+            if (s.kills > bestSortieKills) bestSortieKills = s.kills;
+            if (s.died) survivalStreak = 0;
+            else
+            {
+                survivalStreak++;
+                if (survivalStreak > bestSurvivalStreak) bestSurvivalStreak = survivalStreak;
+                if (s.kills >= 5 && !string.IsNullOrEmpty(s.side)) Faction(s.side).cleanSorties5++;
+            }
+            recentSorties.Add(s);
+            if (recentSorties.Count > 10) recentSorties.RemoveAt(0);
+        }
+
+        // --- persistence -------------------------------------------------------
+
+        public static Stats Load(string path, Action<string> warn)
+        {
+            if (!File.Exists(path)) return new Stats();
+            try
+            {
+                var s = JsonConvert.DeserializeObject<Stats>(File.ReadAllText(path)) ?? new Stats();
+                s.killsByUnit ??= new List<CountEntry>();
+                s.aircraft ??= new List<AircraftStats>();
+                s.factions ??= new List<FactionStats>();
+                s.unitNames ??= new List<NameEntry>();
+                s.recentSorties ??= new List<SortieRecord>();
+                s.unlocks ??= new List<UnlockState>();
+                if (string.IsNullOrEmpty(s.equippedTitle)) s.equippedTitle = "recruit";
+                s.version = 2;
+                return s;
+            }
+            catch (Exception e)
+            {
+                // Keep the unreadable file for recovery instead of overwriting it.
+                var backup = path + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                File.Copy(path, backup, true);
+                warn($"stats.json unreadable ({e.Message}); backed up to {backup}, starting fresh");
+                return new Stats();
+            }
+        }
+
+        public void Save(string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonConvert.SerializeObject(this, Formatting.Indented));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(tmp, path); // write-then-swap so a crash mid-save can't truncate the file
+        }
+    }
+}

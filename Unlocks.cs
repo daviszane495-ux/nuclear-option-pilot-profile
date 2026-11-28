@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PilotProfile
+{
+    public enum UnlockKind { Title, Ribbon }
+
+    /// <summary>
+    /// One title or ribbon. Progress is in display units (kills, hours, km, Mach, kt), so
+    /// the tier thresholds read naturally. Untracked unlocks need a game hook we don't
+    /// have yet; they show a "coming soon" counter.
+    /// </summary>
+    public sealed class UnlockDef
+    {
+        public string Id, Name, Description, Category, Unit;
+        public UnlockKind Kind;
+        public float[] Tiers;
+        public Func<Stats, float> Progress;
+        public bool Tracked = true;
+        public Color[] Stripes; // ribbon colours, left to right
+
+        public int TierFor(float value)
+        {
+            int t = 0;
+            while (t < Tiers.Length && value >= Tiers[t]) t++;
+            return t;
+        }
+    }
+
+    public static class Unlocks
+    {
+        // Faction colours: BDF blue/white, PALA red/black.
+        static readonly Color BdfBlue = Hex("2F5D9E"), White = Hex("E8E8E8"), PalaRed = Hex("A3262A"),
+            Black = Hex("1C1C1C"), Grey = Hex("6B6B6B"), Amber = Hex("E0A030"), Sky = Hex("5AA7D6"),
+            Green = Hex("4F8A3A"), Gold = Hex("C9A227"), Navy = Hex("1E3557"), Rust = Hex("8A4B2A"), Teal = Hex("2E8A80");
+
+        public static readonly List<UnlockDef> All = Build();
+
+        public static UnlockDef Get(string id) => All.Find(d => d.Id == id);
+
+        // ---------------- Medal look for titles ----------------
+        static readonly HashSet<string> GoldTitles = new HashSet<string> {
+            "warlord", "sky_legend", "scorched_earth", "panzer_plague", "wild_weasel", "admirals_bane", "fleet_breaker",
+            "urban_planner", "ghost_hunter", "iron_curtain", "apocalypse_squadron", "doomsday", "armageddon", "mach_master",
+            "to_the_moon", "old_guard", "immortal", "boscali_legend", "primevan_legend", "soldier_of_fortune" };
+        static readonly HashSet<string> SilverTitles = new HashSet<string> {
+            "veteran", "ace_of_aces", "armour_annihilator", "giant_slayer", "one_man_army", "destroyer_of_worlds",
+            "speed_demon", "around_the_world", "cockpit_resident", "survivor", "boscali_hero", "primevan_vanguard", "mercenary" };
+
+        /// <summary>1 bronze, 2 silver, 3 gold: the rung on that title's ladder.</summary>
+        public static int MedalMetal(UnlockDef d) => GoldTitles.Contains(d.Id) ? 3 : SilverTitles.Contains(d.Id) ? 2 : 1;
+
+        public static string MedalGlyph(UnlockDef d) => d.Category switch
+        {
+            "Nuclear" => "trefoil",
+            "Flight" => "wings",
+            "Faction" => "shield",
+            _ => "star",
+        };
+
+        public static Color[] MedalStripes(UnlockDef d)
+        {
+            if (d.Id.StartsWith("boscali")) return new[] { BdfBlue, White, BdfBlue };
+            if (d.Id.StartsWith("primevan")) return new[] { PalaRed, Black, PalaRed };
+            return d.Category switch
+            {
+                "Nuclear" => new[] { Amber, Black, Amber },
+                "Flight" => new[] { Sky, White, Sky },
+                "Faction" => new[] { BdfBlue, White, PalaRed },
+                _ => new[] { PalaRed, White, Gold, White, PalaRed },
+            };
+        }
+
+        static List<UnlockDef> Build()
+        {
+            var l = new List<UnlockDef>();
+            float Air(Stats s) => s.killsAircraft;
+            float Ground(Stats s) => s.killsVehicle;
+            float Hours(Stats s) => s.flightSeconds / 3600f;
+            float Km(Stats s) => s.metersFlown / 1000f;
+            float Mach(Stats s) => s.topSpeed / 340.3f;
+            float BestSortie(Stats s) => Math.Max(s.bestSortieKills, s.currentSortie?.kills ?? 0);
+            float Untracked(Stats s) => 0f;
+
+            // ---------------- Titles ----------------
+            void T(string cat, string id, string name, string desc, float need, Func<Stats, float> p, string unit = "", bool tracked = true) =>
+                l.Add(new UnlockDef { Kind = UnlockKind.Title, Category = cat, Id = id, Name = name, Description = desc,
+                    Tiers = new[] { need }, Progress = p, Unit = unit, Tracked = tracked });
+
+            T("Combat", "recruit", "Recruit", "Every pilot starts somewhere", 0, s => 0);
+            T("Combat", "gunslinger", "Gunslinger", "25 kills", 25, s => s.TotalKills);
+            T("Combat", "veteran", "Veteran", "1,000 kills", 1000, s => s.TotalKills);
+            T("Combat", "warlord", "Warlord", "5,000 kills", 5000, s => s.TotalKills);
+            T("Combat", "ace", "Ace", "100 air-to-air kills", 100, Air);
+            T("Combat", "ace_of_aces", "Ace of Aces", "500 air-to-air kills", 500, Air);
+            T("Combat", "sky_legend", "Sky Legend", "1,000 air-to-air kills", 1000, Air);
+            T("Combat", "ground_pounder", "Ground Pounder", "250 ground vehicle kills", 250, Ground);
+            T("Combat", "armour_annihilator", "Armour Annihilator", "1,000 ground vehicle kills", 1000, Ground);
+            T("Combat", "scorched_earth", "Scorched Earth", "5,000 ground vehicle kills", 5000, Ground);
+            T("Combat", "tank_buster", "Tank Buster", "100 tank kills", 100, s => s.killsTank);
+            T("Combat", "panzer_plague", "Panzer Plague", "500 tank kills", 500, s => s.killsTank);
+            T("Combat", "sead", "SEAD Specialist", "50 air-defence kills", 50, s => s.killsAirDefence);
+            T("Combat", "wild_weasel", "Wild Weasel", "250 air-defence kills", 250, s => s.killsAirDefence);
+            T("Combat", "shipwrecker", "Shipwrecker", "25 ship kills", 25, s => s.killsShip);
+            T("Combat", "admirals_bane", "Admiral's Bane", "100 ship kills", 100, s => s.killsShip);
+            T("Combat", "carrier_killer", "Carrier Killer", "3 carriers sunk", 3, s => s.killsCarrier);
+            T("Combat", "fleet_breaker", "Fleet Breaker", "15 carriers sunk", 15, s => s.killsCarrier);
+            T("Combat", "demolition", "Demolition Expert", "200 building kills", 200, s => s.killsBuilding);
+            T("Combat", "urban_planner", "Urban Planner", "1,000 building kills", 1000, s => s.killsBuilding);
+            T("Combat", "stealth_killer", "Stealth Killer", "100 Darkreach or Alkyon downed", 100, s => s.killsStealth);
+            T("Combat", "ghost_hunter", "Ghost Hunter", "500 Darkreach or Alkyon downed", 500, s => s.killsStealth);
+            T("Combat", "giant_slayer", "Giant Slayer", "Down an aircraft while flying a Cricket", 1, s => s.cricketAirKills);
+            T("Combat", "interceptor", "Interceptor", "250 missiles shot down", 250, s => s.killsMissile);
+            T("Combat", "iron_curtain", "Iron Curtain", "1,000 missiles shot down", 1000, s => s.killsMissile);
+            T("Combat", "one_man_army", "One-Man Army", "15 kills in one sortie", 15, BestSortie);
+            T("Combat", "apocalypse_squadron", "Apocalypse Squadron", "25 kills in one sortie", 25, BestSortie);
+
+            T("Nuclear", "nuclear_option", "Nuclear Option", "First nuclear detonation", 1, s => s.nukes);
+            T("Nuclear", "doomsday", "Doomsday", "100 nuclear detonations", 100, s => s.nukes);
+            T("Nuclear", "destroyer_of_worlds", "Destroyer of Worlds", "10 Mt total yield", 10, s => s.nukeKilotonsTotal / 1000f, "Mt");
+            T("Nuclear", "armageddon", "Armageddon", "100 Mt total yield", 100, s => s.nukeKilotonsTotal / 1000f, "Mt");
+            T("Nuclear", "first_strike", "First Strike", "Fire the first nuke of a match", 1, Untracked, tracked: false);
+
+            T("Flight", "speed_demon", "Speed Demon", "Reach Mach 2", 2, Mach, "Mach");
+            T("Flight", "mach_master", "Mach Master", "Reach Mach 2.5", 2.5f, Mach, "Mach");
+            T("Flight", "globetrotter", "Globetrotter", "10,000 km flown", 10000, Km, "km");
+            T("Flight", "around_the_world", "Around the World", "40,075 km flown", 40075, Km, "km");
+            T("Flight", "to_the_moon", "To the Moon", "384,400 km flown", 384400, Km, "km");
+            T("Flight", "iron_butt", "Iron Butt", "100 flight hours", 100, Hours, "h");
+            T("Flight", "cockpit_resident", "Cockpit Resident", "500 flight hours", 500, Hours, "h");
+            T("Flight", "old_guard", "Old Guard", "1,000 flight hours", 1000, Hours, "h");
+            T("Flight", "survivor", "Survivor", "50 sorties in a row without dying", 50, s => s.bestSurvivalStreak);
+            T("Flight", "immortal", "Immortal", "150 sorties in a row without dying", 150, s => s.bestSurvivalStreak);
+            T("Flight", "phoenix", "Phoenix", "25 ejections", 25, s => s.ejections);
+            T("Flight", "night_owl", "Night Owl", "50 kills at night", 50, Untracked, tracked: false);
+            T("Flight", "carrier_ace", "Carrier Ace", "100 carrier landings", 100, Untracked, tracked: false);
+
+            T("Faction", "boscali_hero", "Boscali Hero", "1,000 kills flying for BDF", 1000, s => s.Peek("BDF").TotalKills);
+            T("Faction", "boscali_legend", "Boscali Legend", "5,000 kills flying for BDF", 5000, s => s.Peek("BDF").TotalKills);
+            T("Faction", "primevan_vanguard", "Primevan Vanguard", "1,000 kills flying for PALA", 1000, s => s.Peek("PALA").TotalKills);
+            T("Faction", "primevan_legend", "Primevan Legend", "5,000 kills flying for PALA", 5000, s => s.Peek("PALA").TotalKills);
+            T("Faction", "mercenary", "Mercenary", "250 kills for both factions", 250, s => Math.Min(s.Peek("BDF").TotalKills, s.Peek("PALA").TotalKills));
+            T("Faction", "soldier_of_fortune", "Soldier of Fortune", "1,000 kills for both factions", 1000, s => Math.Min(s.Peek("BDF").TotalKills, s.Peek("PALA").TotalKills));
+
+            // ---------------- Ribbons (5 tiers) ----------------
+            void R(string cat, string id, string name, string desc, Color[] stripes, Func<Stats, float> p, float[] tiers, string unit = "", bool tracked = true) =>
+                l.Add(new UnlockDef { Kind = UnlockKind.Ribbon, Category = cat, Id = id, Name = name, Description = desc,
+                    Stripes = stripes, Progress = p, Tiers = tiers, Unit = unit, Tracked = tracked });
+            float[] Tr(params float[] t) => t;
+
+            foreach (var (side, c1, c2, cat) in new[] { ("BDF", BdfBlue, White, "BDF"), ("PALA", PalaRed, Black, "PALA") })
+            {
+                string sd = side;
+                string k = side.ToLowerInvariant();
+                R(cat, k + "_air", $"{sd} Air Superiority Ribbon", $"Air kills flying for {sd}", new[] { c1, c2, c1 }, s => s.Peek(sd).killsAircraft, Tr(10, 50, 100, 250, 500));
+                R(cat, k + "_ground", $"{sd} Ground Campaign Ribbon", $"Ground kills flying for {sd}", new[] { c1, Green, c1 }, s => s.Peek(sd).killsVehicle, Tr(25, 100, 500, 1000, 2500));
+                R(cat, k + "_naval", $"{sd} Naval Strike Ribbon", $"Ship kills flying for {sd}", new[] { c1, Navy, c1 }, s => s.Peek(sd).killsShip, Tr(5, 15, 30, 75, 150));
+                R(cat, k + "_strategic", $"{sd} Strategic Strike Ribbon", $"Nukes detonated for {sd}", new[] { c2, Amber, c1 }, s => s.Peek(sd).nukes, Tr(1, 10, 50, 100, 250));
+                R(cat, k + "_service", $"{sd} Long Service Ribbon", $"Flight hours for {sd}", new[] { c1, c2, c2, c1 }, s => s.Peek(sd).flightSeconds / 3600f, Tr(10, 50, 100, 250, 500), "h");
+                R(cat, k + "_stealth", $"{sd} Stealth Hunter", $"Darkreach or Alkyon kills for {sd}", new[] { Black, c1, Black }, s => s.Peek(sd).stealthKills, Tr(10, 50, 100, 250, 500));
+                R(cat, k + "_distinguished", sd == "BDF" ? "BDF Distinguished Flying Cross" : "PALA Order of the Red Sky",
+                    $"Sorties with 5+ kills and no death, for {sd}", new[] { c1, Gold, c1 }, s => s.Peek(sd).cleanSorties5, Tr(1, 5, 10, 25, 50));
+                R(cat, k + "_victory", sd == "BDF" ? "BDF Defender of the Homeland" : "PALA Liberation Ribbon",
+                    $"Missions won as {sd}", new[] { c1, c2, Gold, c2, c1 }, Untracked, Tr(1, 10, 50, 100, 250), tracked: false);
+            }
+
+            R("Combat", "first_blood", "First Blood", "Kills of any kind", new[] { PalaRed, White, PalaRed }, s => s.TotalKills, Tr(1, 100, 1000, 5000, 10000));
+            R("Combat", "wings_of_steel", "Wings of Steel", "Air kills", new[] { Grey, Sky, Grey }, Air, Tr(25, 100, 500, 1000, 2500));
+            R("Combat", "armour_breaker", "Armour Breaker", "Ground kills", new[] { Rust, Grey, Rust }, Ground, Tr(50, 250, 1000, 2500, 5000));
+            R("Combat", "aa_suppression", "Anti-Air Suppression", "Air-defence kills", new[] { Grey, PalaRed, Grey }, s => s.killsAirDefence, Tr(10, 50, 200, 500, 1000));
+            R("Combat", "deep_blue", "Deep Blue", "Ship kills", new[] { Navy, Sky, Navy }, s => s.killsShip, Tr(10, 50, 100, 250, 500));
+            R("Combat", "bunker_buster", "Bunker Buster", "Building kills", new[] { Rust, Black, Rust }, s => s.killsBuilding, Tr(50, 200, 1000, 2500, 5000));
+            R("Combat", "iron_dome", "Iron Dome", "Missiles shot down", new[] { Teal, White, Teal }, s => s.killsMissile, Tr(25, 100, 500, 1000, 2500));
+            R("Combat", "multi_kill", "Multi-Kill", "Most kills in one sortie", new[] { Gold, PalaRed, Gold }, BestSortie, Tr(3, 5, 10, 15, 25));
+            R("Combat", "rotor_hunter", "Rotor Hunter", "Helicopter kills", new[] { Green, Black, Green }, s => s.killsHelicopter, Tr(10, 50, 100, 250, 500));
+            R("Combat", "bomber_interceptor", "Bomber Interceptor", "Bomber kills", new[] { Black, Grey, Black }, s => s.killsBomber, Tr(10, 50, 100, 250, 500));
+            R("Combat", "clean_hands", "Clean Hands", "Kills with zero teamkills", new[] { White, Teal, White }, s => s.teamkills == 0 ? s.TotalKills : 0, Tr(100, 500, 1000, 2500, 5000));
+            R("Combat", "untouchable", "Untouchable", "Kills in a sortie with no damage taken", new[] { White, Gold, White }, Untracked, Tr(5, 10, 25, 50, 100), tracked: false);
+
+            R("Nuclear", "atomic_age", "Atomic Age", "Nuclear detonations", new[] { Amber, Black, Amber }, s => s.nukes, Tr(1, 10, 100, 250, 500));
+            R("Nuclear", "kiloton_club", "Kiloton Club", "Total yield delivered (kt)", new[] { Black, Amber, Black }, s => s.nukeKilotonsTotal, Tr(100, 1000, 10000, 50000, 100000), "kt");
+            R("Nuclear", "big_one", "Big One", "Biggest single blast (kt)", new[] { Amber, PalaRed, Amber }, s => s.nukeKilotonsMax, Tr(50, 500, 5000, 10000, 50000), "kt");
+            R("Nuclear", "fallout", "Fallout", "Units destroyed by your nukes", new[] { Green, Amber, Green }, Untracked, Tr(10, 50, 250, 1000, 2500), tracked: false);
+            R("Nuclear", "mutually_assured", "Mutually Assured", "Nuke and be nuked in one match", new[] { Amber, White, Amber }, Untracked, Tr(1, 5, 10, 25, 50), tracked: false);
+
+            R("Flight", "sound_barrier", "Sound Barrier", "Top speed (Mach)", new[] { Sky, White, Sky }, Mach, Tr(1, 1.5f, 2, 2.25f, 2.5f), "Mach");
+            R("Flight", "long_haul", "Long Haul", "Distance flown (km)", new[] { Sky, Navy, Sky }, Km, Tr(1000, 5000, 25000, 100000, 250000), "km");
+            R("Flight", "flight_hours", "Flight Hours", "Hours in the air", new[] { Navy, White, Navy }, Hours, Tr(10, 50, 250, 500, 1000), "h");
+            R("Flight", "sortie_count", "Sortie Count", "Sorties flown", new[] { Grey, White, Grey }, s => s.sorties, Tr(25, 100, 500, 1000, 2500));
+            R("Flight", "iron_will", "Iron Will", "Sorties in a row survived", new[] { Grey, Gold, Grey }, s => s.bestSurvivalStreak, Tr(10, 25, 50, 100, 200));
+            R("Flight", "silk_canopy", "Silk Canopy", "Ejections", new[] { White, Sky, White }, s => s.ejections, Tr(1, 10, 25, 50, 100));
+            R("Flight", "tailhook", "Tailhook", "Carrier landings", new[] { Navy, Gold, Navy }, Untracked, Tr(10, 50, 100, 250, 500), tracked: false);
+            R("Flight", "treetop", "Treetop Flyer", "Seconds below 30 m AGL", new[] { Green, Sky, Green }, Untracked, Tr(60, 300, 900, 1800, 3600), "s", tracked: false);
+            R("Flight", "high_flyer", "High Flyer", "Highest altitude (km)", new[] { Sky, Black, Sky }, Untracked, Tr(15, 20, 25, 30, 35), "km", tracked: false);
+            R("Flight", "night_wings", "Night Wings", "Hours flown at night", new[] { Black, Sky, Black }, Untracked, Tr(1, 10, 50, 100, 250), "h", tracked: false);
+
+            R("Career", "versatility", "Versatility", "Different aircraft types flown", new[] { Teal, Gold, Teal }, s => s.aircraft.Count, Tr(2, 4, 6, 8, 10));
+            R("Career", "specialist", "Specialist", "Hours in your most-flown airframe", new[] { Teal, Navy, Teal },
+                s => { float m = 0; foreach (var a in s.aircraft) m = Math.Max(m, a.seconds); return m / 3600f; }, Tr(25, 100, 250, 500, 1000), "h");
+            R("Career", "dual_service", "Dual Service", "Earn any BDF and any PALA ribbon", new[] { BdfBlue, White, PalaRed },
+                s => HasAny(s, "bdf_") && HasAny(s, "pala_") ? 1 : 0, Tr(1));
+            R("Career", "mission_generator", "Mission Generator", "nomgen missions completed", new[] { Grey, Teal, Grey }, Untracked, Tr(1, 10, 50, 100, 250), tracked: false);
+            return l;
+        }
+
+        static bool HasAny(Stats s, string prefix) => s.unlocks.Exists(u => u.id.StartsWith(prefix) && u.tier > 0);
+
+        /// <summary>Recheck every unlock. Returns newly reached unlocks (for toasts).</summary>
+        public static List<string> Evaluate(Stats s)
+        {
+            var news = new List<string>();
+            foreach (var d in All)
+            {
+                if (!d.Tracked) continue;
+                int tier = d.TierFor(d.Progress(s));
+                if (d.Id == "recruit") tier = 1;
+                int had = s.UnlockedTier(d.Id);
+                if (tier <= had) continue;
+                var st = s.unlocks.Find(x => x.id == d.Id);
+                if (st == null) s.unlocks.Add(st = new UnlockState { id = d.Id });
+                st.tier = tier;
+                st.unlockedUtc = DateTime.UtcNow.ToString("o");
+                news.Add(d.Kind == UnlockKind.Title ? $"Title unlocked: {d.Name}" : $"Ribbon earned: {d.Name} {Roman(tier)}");
+            }
+            return news;
+        }
+
+        public static string Roman(int n) => n switch { 1 => "I", 2 => "II", 3 => "III", 4 => "IV", 5 => "V", _ => "" };
+
+        static Color Hex(string h) => ColorUtility.TryParseHtmlString("#" + h, out var c) ? c : Color.grey;
+    }
+}
