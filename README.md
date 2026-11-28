@@ -4,17 +4,17 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
-**Latest version: [1.1.1](../../releases/latest)**. Download the zip from the release page.
+**Latest version: [1.2.0](../../releases/latest)**. Download the zip from the release page.
 
-## What's new in 1.1
-- Every title and ribbon can now be earned. The "Tracking coming soon" ones count night
-  flying, carrier landings, altitude, low flying, damage taken, first strikes, nuke kills
-  and missions won.
-- New **Weapons** tab and 5 weapon ribbons.
-- **After-action report** at the end of each sortie.
-- Unlock pop-ups say what the unlock is for.
-- **Download stat card** saves your profile as a PNG.
-- Free Flight counts flight stats only.
+## What's new in 1.2
+- **Pilot ranks** from Pilot Officer to Air Chief Marshal, earned with points from your
+  titles and ribbons.
+- Your **Steam avatar** in the header.
+- **Customise** tab: write a motto, pick a banner colour and 4 showcase stats.
+- Choose which **ribbons and medals** are on display.
+- 6 **secret titles** to discover.
+- **Records:** unlock history, your last 20 kills and per-mission records.
+- A new **stat card** layout made for sharing.
 
 See the [changelog](CHANGELOG.md) for everything.
 
