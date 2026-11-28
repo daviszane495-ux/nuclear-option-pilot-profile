@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -28,6 +28,8 @@ namespace PilotProfile
         private string _path;
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private ConfigEntry<float> _nukeThresholdKt;
+        private ConfigEntry<bool> _showToasts, _showReport, _countFreeFlight;
+        internal ConfigEntry<float> NightStart, NightEnd;
 
         // The local aircraft is cached so a kill message that arrives after it was
         // destroyed (our own death) can still be matched.
@@ -56,6 +58,13 @@ namespace PilotProfile
             _nukeThresholdKt = Config.Bind("General", "NukeThresholdKilotons", 0.1f,
                 "Explosions at or above this yield (kilotons) count as nuclear.");
 
+            _showToasts = Config.Bind("General", "UnlockToasts", true, "Show a pop-up when you earn a title, ribbon or tier.");
+            _countFreeFlight = Config.Bind("General", "CountFreeFlightCombat", false,
+                "Count combat (kills, deaths, nukes, weapons, wins) in Free Flight. Flight stats always count.");
+            _showReport = Config.Bind("General", "AfterActionReport", true, "Show a sortie summary when a sortie ends.");
+            NightStart = Config.Bind("Night", "NightStartsHour", 19.5f, "Mission time of day (hours) after which it counts as night.");
+            NightEnd = Config.Bind("Night", "NightEndsHour", 6f, "Mission time of day (hours) before which it counts as night.");
+
             _path = Path.Combine(Paths.ConfigPath, "PilotProfile", "stats.json");
             Stats = Stats.Load(_path, Logger.LogWarning);
             // A sortie left open by a crash or quit is closed now, so it isn't lost.
@@ -71,6 +80,13 @@ namespace PilotProfile
             Patch(harmony, kill, nameof(Hooks.KillMessage), "kill messages");
             Patch(harmony, AccessTools.Method(typeof(Shockwave), "SetOwner"),
                 nameof(Hooks.ShockwaveOwner), "explosions");
+            Patch(harmony, AccessTools.Method(typeof(Unit), nameof(Unit.RecordDamage)), nameof(Hooks.RecordDamage), "damage");
+            Patch(harmony, AccessTools.Method(typeof(Unit), nameof(Unit.RegisterHit)), nameof(Hooks.RegisterHit), "gun hits");
+            foreach (var m in AccessTools.GetDeclaredMethods(typeof(Spawner)).Where(m => m.Name == nameof(Spawner.SpawnMissile)))
+                Patch(harmony, m, nameof(Hooks.MissileSpawned), "missile launches");
+            var finish = AccessTools.Method(typeof(GameManager), nameof(GameManager.FinishGame));
+            if (finish != null) harmony.Patch(finish, prefix: new HarmonyMethod(typeof(Hooks), nameof(Hooks.FinishGame)));
+            else Logger.LogError("Hook for mission results not found; victories stay at 0.");
 
             Logger.LogInfo($"Pilot Profile loaded; stats at {_path}");
         }
@@ -89,14 +105,23 @@ namespace PilotProfile
         {
             if (_toggleKey.Value.IsDown()) _show = !_show;
 
+            TrackMatch();
             bool flying = GameManager.GetLocalAircraft(out var aircraft) && aircraft != null && !aircraft.disabled;
             if (flying)
             {
+                _offTimer = 0f;
                 if (!_haveLocal || !aircraft.persistentID.Equals(_localId)) BeginSortie(aircraft);
                 SampleFlight(aircraft, Time.deltaTime);
             }
             else
             {
+                // Dead, ejected or back in the menu: close the sortie after a short grace
+                // period so late kill messages (our own death) still count.
+                if (Stats.currentSortie != null)
+                {
+                    _offTimer += Time.unscaledDeltaTime;
+                    if (_offTimer > 4f) CloseSortie();
+                }
                 _menuTimer += Time.unscaledDeltaTime;
                 if (_menuTimer >= 1f)
                 {
@@ -115,11 +140,15 @@ namespace PilotProfile
 
         private void BeginSortie(Aircraft aircraft)
         {
-            Stats.EndSortie(); // previous aircraft (respawn) closes its sortie
+            CloseSortie(); // previous aircraft (respawn) closes its sortie
             _haveLocal = true;
             _localId = aircraft.persistentID;
+            _wasLanded = true;
             var def = aircraft.definition;
-            _localName = def != null && !string.IsNullOrEmpty(def.unitName) ? def.unitName : "Unknown";
+            // Modded aircraft may lack a display name; fall back to the type key, then the object name.
+            _localName = def != null && !string.IsNullOrEmpty(def.unitName) ? def.unitName
+                : def != null && !string.IsNullOrEmpty(def.jsonKey) ? def.jsonKey
+                : !string.IsNullOrEmpty(aircraft.name) ? aircraft.name.Replace("(Clone)", "").Trim() : "Unknown";
             _localKey = def?.jsonKey ?? "";
             _side = CurrentSide();
             if (def != null) Stats.RecordName(def.jsonKey, def.unitName);
@@ -127,7 +156,8 @@ namespace PilotProfile
             var a = Stats.Aircraft(_localName);
             a.sorties++;
             a.jsonKey = _localKey;
-            Stats.currentSortie = new SortieRecord { aircraft = _localName, side = _side };
+            Stats.currentSortie = new SortieRecord { aircraft = _localName, side = _side, mission = _matchMission ?? "", freeFlight = InFreeFlight };
+            _matchSorties++;
             aircraft.onEject += () => { Stats.ejections++; SaveNow(); };
             SaveNow();
         }
@@ -171,6 +201,24 @@ namespace PilotProfile
                 var f = SideStats();
                 if (f != null) f.flightSeconds += dt;
             }
+            var cs = Stats.currentSortie;
+            if (cs != null && speed > cs.topSpeed) cs.topSpeed = speed;
+            bool landed = aircraft.IsLanded();
+            if (!landed)
+            {
+                if (cs != null) cs.meters += speed * dt;
+                if (IsNight()) Stats.nightSeconds += dt;
+                if (aircraft.radarAlt < 30f && speed > 40f) Stats.lowSeconds += dt;
+                float alt = aircraft.transform.position.GlobalY();
+                if (alt > Stats.maxAltitude && alt < 60000f) Stats.maxAltitude = alt;
+            }
+            else if (!_wasLanded && OnShip(aircraft))
+            {
+                Stats.carrierLandings++;
+                Toast("Carrier landing");
+            }
+            _wasLanded = landed;
+            _lastPos = aircraft.transform.position;
             if (speed > a.topSpeed) a.topSpeed = speed;
             if (speed > Stats.topSpeed)
             {
@@ -183,7 +231,7 @@ namespace PilotProfile
 
         internal void OnKillMessage(PersistentID killer, PersistentID killed, KillType type)
         {
-            if (!_haveLocal) return;
+            if (!_haveLocal || InFreeFlight) return;
 
             if (killed.Equals(_localId))
             {
@@ -211,10 +259,17 @@ namespace PilotProfile
                 case KillType.Vehicle: Stats.killsVehicle++; if (f != null) f.killsVehicle++; break;
                 case KillType.Building: Stats.killsBuilding++; if (f != null) f.killsBuilding++; break;
                 case KillType.Ship: Stats.killsShip++; if (f != null) f.killsShip++; break;
-                case KillType.Missile: Stats.killsMissile++; return; // intercepts: not a unit kill
+                case KillType.Missile: Stats.killsMissile++; CreditWeapon(killed, victim); return; // intercepts: not a unit kill
             }
             Stats.Aircraft(_localName).kills++;
             if (Stats.currentSortie != null) Stats.currentSortie.kills++;
+            CreditWeapon(killed, victim);
+            if (IsNight()) Stats.killsNight++;
+            if (Time.time - _lastOurNuke < 10f)
+            {
+                Stats.nukeKills++;
+                if (Stats.currentSortie != null) Stats.currentSortie.nukeKills++;
+            }
             if (type == KillType.Aircraft && _localKey == "COIN") Stats.cricketAirKills++;
 
             var def = victim?.definition;
@@ -254,7 +309,26 @@ namespace PilotProfile
 
         internal void OnExplosion(PersistentID owner, float yieldKt)
         {
-            if (!_haveLocal || !owner.Equals(_localId) || yieldKt < _nukeThresholdKt.Value) return;
+            if (yieldKt < _nukeThresholdKt.Value || InFreeFlight) return;
+            bool ours = _haveLocal && owner.Equals(_localId);
+            if (!ours)
+            {
+                // An enemy nuke counts toward Mutually Assured; allied or unknown owners don't.
+                if (UnitRegistry.TryGetPersistentUnit(owner, out var pu) && pu != null && GameManager.GetLocalHQ(out var hq) && pu.GetHQ() != null && pu.GetHQ() != hq)
+                {
+                    _enemyNukeThisMatch = true;
+                    if (Stats.currentSortie != null) Stats.currentSortie.enemyNuke = true;
+                    CheckMutual();
+                }
+                _nukeSeenThisMatch = true;
+                return;
+            }
+            if (!_nukeSeenThisMatch) Stats.firstStrikes++;
+            _nukeSeenThisMatch = true;
+            _ourNukeThisMatch = true;
+            _lastOurNuke = Time.time;
+            if (Stats.currentSortie != null) Stats.currentSortie.nuked = true;
+            CheckMutual();
             Stats.nukes++;
             Stats.nukeKilotonsTotal += yieldKt;
             if (yieldKt > Stats.nukeKilotonsMax) Stats.nukeKilotonsMax = yieldKt;
@@ -271,11 +345,192 @@ namespace PilotProfile
             {
                 foreach (var t in Unlocks.Evaluate(Stats))
                 {
-                    _toasts.Enqueue(t);
+                    Toast(t);
+                    Stats.currentSortie?.unlocked.Add(t);
                     Logger.LogInfo(t);
                 }
             }
             catch (Exception e) { Logger.LogWarning($"Unlock check: {e.Message}"); }
+        }
+
+        // --- v1.1 tracking ---------------------------------------------------------
+
+        private float _offTimer;
+        private bool _wasLanded;
+        private Vector3 _lastPos;
+        private string _matchMission;
+        private bool _wasOngoing, _nukeSeenThisMatch, _ourNukeThisMatch, _enemyNukeThisMatch, _mutualCounted;
+        private int _matchSorties;
+        private float _lastOurNuke = -999f;
+        private readonly List<(Missile m, string name, string kind)> _liveMissiles = new List<(Missile, string, string)>();
+        private readonly HashSet<Missile> _scored = new HashSet<Missile>();
+        private readonly Dictionary<PersistentID, (string name, string kind, float t)> _lastWeapon = new Dictionary<PersistentID, (string, string, float)>();
+        private SortieRecord _report;
+        private Rect _reportRect;
+
+        private bool InFreeFlight => !_countFreeFlight.Value && _matchMission != null
+            && _matchMission.StartsWith("Free Flight", StringComparison.OrdinalIgnoreCase);
+
+        private void TrackMatch()
+        {
+            string name = null;
+            try { name = MissionManager.CurrentMission?.Name; } catch { /* no mission */ }
+            bool ongoing = GameManager.gameResolution == GameResolution.Ongoing;
+            if (name != _matchMission || (ongoing && !_wasOngoing))
+            {
+                _matchMission = name;
+                _nukeSeenThisMatch = _ourNukeThisMatch = _enemyNukeThisMatch = _mutualCounted = false;
+                _matchSorties = 0;
+                _liveMissiles.Clear();
+                _scored.Clear();
+                _lastWeapon.Clear();
+            }
+            _wasOngoing = ongoing;
+            _liveMissiles.RemoveAll(x => x.m == null);
+        }
+
+        private void CloseSortie()
+        {
+            _offTimer = 0f;
+            var s = Stats.EndSortie();
+            _haveLocal = false;
+            if (s != null && _showReport.Value && s.seconds > 20f) _report = s;
+            SaveNow();
+        }
+
+        private bool IsNight()
+        {
+            var li = NetworkSceneSingleton<LevelInfo>.i;
+            if (li == null) return false;
+            float h = li.timeOfDay % 24f;
+            return h >= NightStart.Value || h < NightEnd.Value;
+        }
+
+        private static bool OnShip(Aircraft a)
+        {
+            var p = a.transform.position;
+            foreach (var hit in Physics.RaycastAll(p + Vector3.up * 2f, Vector3.down, 25f))
+                if (hit.collider != null && hit.collider.GetComponentInParent<Ship>() != null) return true;
+            return false;
+        }
+
+        private void CheckMutual()
+        {
+            if (_ourNukeThisMatch && _enemyNukeThisMatch && !_mutualCounted)
+            {
+                _mutualCounted = true;
+                Stats.mutuallyAssured++;
+            }
+        }
+
+        static string Kind(WeaponInfo w) => w == null ? "missile" : w.gun ? "gun" : w.bomb || w.glideBomb ? "bomb" : "missile";
+
+        internal void OnMissileSpawned(Missile m, Unit owner)
+        {
+            if (!_haveLocal || InFreeFlight || m == null || owner == null || !owner.persistentID.Equals(_localId)) return;
+            var info = m.GetWeaponInfo();
+            string name = info != null && !string.IsNullOrEmpty(info.weaponName) ? info.weaponName : m.definition?.unitName ?? "Missile";
+            string kind = Kind(info);
+            Stats.Weapon(name, kind).fired++;
+            _liveMissiles.Add((m, name, kind));
+        }
+
+        internal void OnGunHit(Unit shooter, Unit hit, WeaponInfo info)
+        {
+            if (!_haveLocal || InFreeFlight || shooter == null || hit == null || !shooter.persistentID.Equals(_localId)) return;
+            string name = info != null && !string.IsNullOrEmpty(info.weaponName) ? info.weaponName : "Gun";
+            Stats.Weapon(name, "gun").hits++;
+            _lastWeapon[hit.persistentID] = (name, "gun", Time.time);
+        }
+
+        internal void OnDamage(Unit victim, PersistentID by, float amount)
+        {
+            if (!_haveLocal || InFreeFlight || victim == null || amount <= 0f) return;
+            if (victim.persistentID.Equals(_localId))
+            {
+                if (!by.Equals(_localId) && Stats.currentSortie != null) Stats.currentSortie.damaged = true;
+                return;
+            }
+            if (!by.Equals(_localId)) return;
+            // Credit the nearest of our missiles/bombs that just went off near the victim.
+            var vp = victim.transform.position;
+            (Missile m, string name, string kind) best = default;
+            float bestD = 600f;
+            foreach (var x in _liveMissiles)
+            {
+                if (x.m == null) continue;
+                float d = Vector3.Distance(x.m.transform.position, vp);
+                if (d < bestD) { bestD = d; best = x; }
+            }
+            if (best.m != null)
+            {
+                if (_scored.Add(best.m)) Stats.Weapon(best.name, best.kind).hits++;
+                _lastWeapon[victim.persistentID] = (best.name, best.kind, Time.time);
+            }
+            else if (Time.time - _lastOurNuke < 10f)
+                _lastWeapon[victim.persistentID] = ("Nuclear weapon", "missile", Time.time);
+        }
+
+        private void CreditWeapon(PersistentID killed, PersistentUnit victim)
+        {
+            string name = "Other", kind = "";
+            if (_lastWeapon.TryGetValue(killed, out var w) && Time.time - w.t < 90f) { name = w.name; kind = w.kind; }
+            var ws = Stats.Weapon(name, kind);
+            ws.kills++;
+            try
+            {
+                if (victim?.unit != null)
+                {
+                    float km = Vector3.Distance(_lastPos, victim.unit.transform.position) / 1000f;
+                    if (km < 500f)
+                    {
+                        if (km > ws.longestKillKm) ws.longestKillKm = km;
+                        if (km > Stats.longestKillKm) Stats.longestKillKm = km;
+                    }
+                }
+            }
+            catch { /* victim gone */ }
+        }
+
+        internal void OnFinish(GameResolution resolution)
+        {
+            if (GameManager.gameResolution != GameResolution.Ongoing || _matchSorties == 0 || InFreeFlight) return;
+            if (Stats.currentSortie != null) Stats.currentSortie.result = resolution.ToString();
+            if (resolution == GameResolution.Victory)
+            {
+                var f = SideStats();
+                if (f != null) f.victories++;
+            }
+            Evaluate();
+            SaveNow();
+        }
+
+        private void DrawReport()
+        {
+            var r = _report;
+            if (_reportRect.width == 0) _reportRect = new Rect((Screen.width - 460) / 2f, Screen.height * 0.18f, 460, 10);
+            _reportRect = GUILayout.Window(0x5052_4F47, _reportRect, id =>
+            {
+                GUILayout.Label($"<b>{r.aircraft}</b>{(string.IsNullOrEmpty(r.side) ? "" : $"  ·  {r.side}")}{(string.IsNullOrEmpty(r.mission) ? "" : $"  ·  {r.mission}")}");
+                if (!string.IsNullOrEmpty(r.result)) Row("Result", r.result);
+                Row("Outcome", r.died ? "Shot down / lost" : "Survived");
+                Row("Kills", r.kills + (r.nukeKills > 0 ? $"  ({r.nukeKills} by nuke)" : ""));
+                Row("Time", $"{r.seconds / 60f:0.0} min");
+                Row("Distance", $"{r.meters / 1000f:N0} km");
+                Row("Top speed", $"{r.topSpeed * 3.6f:N0} km/h (Mach {r.topSpeed / MetresPerSecondAtMach1:0.00})");
+                Row("Damage taken", r.damaged ? "Yes" : "None");
+                if (r.unlocked.Count > 0)
+                {
+                    Header("Earned this sortie");
+                    foreach (var u in r.unlocked) GUILayout.Label("  " + u);
+                }
+                Header("Next up");
+                foreach (var (d, have, next) in Unlocks.Closest(Stats, 3))
+                    Row(d.Name, $"{have:0.#} / {next:0.#} {d.Unit}");
+                GUILayout.Space(6);
+                if (GUILayout.Button("Close")) _report = null;
+                GUI.DragWindow();
+            }, "After-action report");
         }
 
         // --- persistence + UI ------------------------------------------------------
@@ -285,6 +540,14 @@ namespace PilotProfile
             _saveTimer = 0f;
             try { Stats.Save(_path); }
             catch (Exception e) { Logger.LogWarning($"Could not save stats: {e.Message}"); }
+        }
+
+        /// <summary>Always-shown message (not an unlock), e.g. "stat card saved".</summary>
+        internal void ShowMessage(string t) => _toasts.Enqueue(t);
+
+        private void Toast(string t)
+        {
+            if (_showToasts.Value) _toasts.Enqueue(t);
         }
 
         private void OnApplicationQuit()
@@ -298,6 +561,7 @@ namespace PilotProfile
         private void OnGUI()
         {
             if (_show) _window = GUILayout.Window(0x5052_4F46, _window, DrawWindow, "Pilot Profile");
+            if (_report != null) DrawReport();
             DrawToast();
         }
 
@@ -315,7 +579,8 @@ namespace PilotProfile
                 alignment = TextAnchor.MiddleCenter,
                 normal = { textColor = new Color(0.95f, 0.72f, 0.25f) },
             };
-            var r = new Rect((Screen.width - 520) / 2f, 70, 520, 52);
+            bool two = _toast.Contains("\n");
+            var r = new Rect((Screen.width - 620) / 2f, 70, 620, two ? 78 : 52);
             GUI.color = new Color(1, 1, 1, 0.95f);
             GUI.Box(r, _toast, _toastStyle);
             GUI.Box(r, _toast, _toastStyle); // doubled for a darker backing
@@ -382,6 +647,30 @@ namespace PilotProfile
                 Plugin.Instance?.OnKillMessage((PersistentID)__args[0], (PersistentID)__args[1], (KillType)__args[2]);
             }
             catch (Exception e) { Debug.LogWarning($"[PilotProfile] kill hook: {e.Message}"); }
+        }
+
+        public static void RecordDamage(Unit __instance, object[] __args)
+        {
+            try { Plugin.Instance?.OnDamage(__instance, (PersistentID)__args[0], (float)__args[1]); }
+            catch (Exception e) { Debug.LogWarning($"[PilotProfile] damage hook: {e.Message}"); }
+        }
+
+        public static void RegisterHit(Unit __instance, object[] __args)
+        {
+            try { Plugin.Instance?.OnGunHit(__instance, __args[0] as Unit, __args[3] as WeaponInfo); }
+            catch (Exception e) { Debug.LogWarning($"[PilotProfile] hit hook: {e.Message}"); }
+        }
+
+        public static void MissileSpawned(Missile __result, object[] __args)
+        {
+            try { Plugin.Instance?.OnMissileSpawned(__result, __args[__args.Length - 1] as Unit); }
+            catch (Exception e) { Debug.LogWarning($"[PilotProfile] launch hook: {e.Message}"); }
+        }
+
+        public static void FinishGame(GameResolution resolution)
+        {
+            try { Plugin.Instance?.OnFinish(resolution); }
+            catch (Exception e) { Debug.LogWarning($"[PilotProfile] finish hook: {e.Message}"); }
         }
 
         public static void ShockwaveOwner(object[] __args)

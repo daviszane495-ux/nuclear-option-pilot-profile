@@ -12,13 +12,20 @@ to unlock.
   Also kills by class, your nuclear record, and your last 10 sorties (hover for details).
 - **Aircraft:** a hangar card for every aircraft, with hours, distance, kills, deaths
   and top speed. Your most-flown aircraft is highlighted; ones you haven't flown are greyed out.
-- **Records:** personal bests, service by faction, and the units you've destroyed most.
-- **Medals:** 51 titles and 47 five-tier ribbons, each with a progress bar.
+- **Weapons:** kills, shots and accuracy for every weapon you use (modded ones too),
+  plus your longest kill with each.
+- **Records:** personal bests, a service record (carrier landings, night flying, low
+  flying, missions won), service by faction, and the units you've destroyed most.
+- **Medals:** 51 titles and 51 five-tier ribbons, each with a progress bar.
   - Faction ribbons count only what you do while flying for that side
     (BDF in blue, PALA in red).
   - Equip any title you've unlocked.
-  - Unlocks marked "Tracking coming soon" show up now and will start counting in a later version.
-- **In-flight toasts** when you unlock something, and an **F8** quick-stats window in flight.
+- **After-action report** when a sortie ends: kills, time, distance, top speed, damage
+  taken, anything you unlocked, and the three unlocks you're closest to.
+- **Unlock toasts** when you earn something, and an **F8** quick-stats window in flight.
+- **Stat card:** one click saves your profile as a PNG to share.
+- **Free Flight** counts flight stats only. Kills, deaths, nukes, weapons and wins there
+  don't count, so combat titles and ribbons are earned in real missions.
 
 Pilot Profile only reads game events. It changes no gameplay, sends nothing over the
 network and counts only your own aircraft, so it's safe in multiplayer. Other players
@@ -41,17 +48,26 @@ To uninstall, delete `BepInEx/plugins/PilotProfile`. Your stats are kept.
 |---|---|---|
 | `ToggleKey` | F8 | Opens the in-flight quick window |
 | `NukeThresholdKilotons` | 0.1 | Explosions this big or bigger count as nukes |
+| `UnlockToasts` | true | Pop-ups when you earn a title, ribbon or tier |
+| `CountFreeFlightCombat` | false | Also count combat in Free Flight |
+| `AfterActionReport` | true | Sortie summary window when a sortie ends |
+| `NightStartsHour` / `NightEndsHour` | 19.5 / 6 | Mission time of day that counts as night |
 
 ## Your data
 Stats are saved in `BepInEx/config/PilotProfile/stats.json` every 60 s, after kills,
 deaths and nukes, and when you quit. Back the file up to keep your career. If it's ever
 damaged, it is copied to `stats.json.corrupt-<time>` and a fresh one is started.
+A daily copy is kept in `PilotProfile/backups/` (last 7 days), and stat cards go to
+`PilotProfile/cards/`.
 
 ## Known limits
 - Kills from a weapon fired before you respawned in a new aircraft aren't counted.
 - Faction stats started in v0.2, so earlier play has no faction split.
-- "Tracking coming soon" unlocks (missions won, night flying, carrier landings,
-  altitude and so on) need game hooks that aren't built yet.
+- Weapon stats, night flying, altitude and the other v1.1 stats start counting from v1.1.
+- Weapon hits and damage taken are most reliable in single player or when you host;
+  as a multiplayer client some hits may not be seen.
+- A kill is credited to the last of your weapons that hit the target; kills the game
+  can't link to a weapon show as "Other".
 - A big game update can rename the methods the mod hooks into. If that happens, the
   BepInEx log says which stat stopped tracking, and the rest keeps working.
 

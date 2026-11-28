@@ -25,7 +25,7 @@ namespace PilotProfile
     {
         public string side;
         public int killsAircraft, killsVehicle, killsBuilding, killsShip;
-        public int nukes, stealthKills, cleanSorties5;
+        public int nukes, stealthKills, cleanSorties5, victories;
         public float flightSeconds;
 
         [JsonIgnore]
@@ -41,6 +41,24 @@ namespace PilotProfile
         public bool died;
         public float seconds;
         public string endedUtc;
+        // v1.1 (zero on older records)
+        public float meters, topSpeed;
+        public bool damaged, nuked, enemyNuke;
+        public int nukeKills;
+        public bool freeFlight;  // combat isn't counted; doesn't touch streaks
+        public string mission = "";
+        public string result = "";
+        public List<string> unlocked = new List<string>();
+    }
+
+    /// <summary>Per-weapon totals, keyed by the weapon's in-game name.</summary>
+    [Serializable]
+    public class WeaponStats
+    {
+        public string name;
+        public string kind = "";   // gun, missile, bomb
+        public int fired, hits, kills;
+        public float longestKillKm;
     }
 
     [Serializable]
@@ -74,7 +92,7 @@ namespace PilotProfile
     [Serializable]
     public class Stats
     {
-        public int version = 2;
+        public int version = 3;
 
         // Combat (kills credited to the local player's current aircraft)
         public int killsAircraft, killsVehicle, killsBuilding, killsShip, killsMissile;
@@ -95,6 +113,12 @@ namespace PilotProfile
         public float flightSeconds, metersFlown;
         public float topSpeed; // m/s
         public string topSpeedAircraft = "";
+
+        // v1.1
+        public int killsNight, carrierLandings, firstStrikes, nukeKills, mutuallyAssured, untouchableKills;
+        public float nightSeconds, lowSeconds, maxAltitude; // seconds, seconds below 30 m AGL, metres
+        public float longestKillKm;
+        public List<WeaponStats> weapons = new List<WeaponStats>();
 
         // Sorties
         public int bestSortieKills;
@@ -138,6 +162,17 @@ namespace PilotProfile
         /// <summary>Read-only lookup: returns an empty record instead of adding one.</summary>
         public FactionStats Peek(string side) => factions.Find(x => x.side == side) ?? new FactionStats { side = side };
 
+        public WeaponStats Weapon(string name, string kind)
+        {
+            var w = weapons.Find(x => x.name == name);
+            if (w == null)
+            {
+                w = new WeaponStats { name = name, kind = kind };
+                weapons.Add(w);
+            }
+            return w;
+        }
+
         public int UnlockedTier(string id) => unlocks.Find(x => x.id == id)?.tier ?? 0;
 
         public void Count(List<CountEntry> list, string key)
@@ -154,12 +189,16 @@ namespace PilotProfile
         }
 
         /// <summary>Close the running sortie: streaks, best-of records, recent-sorties strip.</summary>
-        public void EndSortie()
+        /// <summary>Close the running sortie. Returns it (for the after-action report), or null.</summary>
+        public SortieRecord EndSortie()
         {
             var s = currentSortie;
-            if (s == null) return;
+            if (s == null) return null;
             currentSortie = null;
             s.endedUtc = DateTime.UtcNow.ToString("o");
+            recentSorties.Add(s);
+            if (recentSorties.Count > 10) recentSorties.RemoveAt(0);
+            if (s.freeFlight) return s;
             if (s.kills > bestSortieKills) bestSortieKills = s.kills;
             if (s.died) survivalStreak = 0;
             else
@@ -168,8 +207,8 @@ namespace PilotProfile
                 if (survivalStreak > bestSurvivalStreak) bestSurvivalStreak = survivalStreak;
                 if (s.kills >= 5 && !string.IsNullOrEmpty(s.side)) Faction(s.side).cleanSorties5++;
             }
-            recentSorties.Add(s);
-            if (recentSorties.Count > 10) recentSorties.RemoveAt(0);
+            if (!s.damaged) untouchableKills += s.kills;
+            return s;
         }
 
         // --- persistence -------------------------------------------------------
@@ -186,8 +225,11 @@ namespace PilotProfile
                 s.unitNames ??= new List<NameEntry>();
                 s.recentSorties ??= new List<SortieRecord>();
                 s.unlocks ??= new List<UnlockState>();
+                s.weapons ??= new List<WeaponStats>();
+                foreach (var r in s.recentSorties) r.unlocked ??= new List<string>();
+                if (s.currentSortie != null) s.currentSortie.unlocked ??= new List<string>();
                 if (string.IsNullOrEmpty(s.equippedTitle)) s.equippedTitle = "recruit";
-                s.version = 2;
+                s.version = 3; // v2 -> v3: new fields default to zero; nothing to convert
                 return s;
             }
             catch (Exception e)
@@ -200,9 +242,23 @@ namespace PilotProfile
             }
         }
 
+        /// <summary>Keep a daily copy of the stats file (last 7 days) before overwriting it.</summary>
+        public static void Backup(string path)
+        {
+            if (!File.Exists(path)) return;
+            var dir = Path.Combine(Path.GetDirectoryName(path), "backups");
+            Directory.CreateDirectory(dir);
+            var today = Path.Combine(dir, $"stats-{DateTime.Now:yyyy-MM-dd}.json");
+            if (!File.Exists(today)) File.Copy(path, today);
+            var old = Directory.GetFiles(dir, "stats-*.json");
+            Array.Sort(old);
+            for (int i = 0; i < old.Length - 7; i++) File.Delete(old[i]);
+        }
+
         public void Save(string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
+            Backup(path);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonConvert.SerializeObject(this, Formatting.Indented));
             if (File.Exists(path)) File.Delete(path);

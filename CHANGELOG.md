@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+- All placeholder unlocks now track: First Strike, Night Owl, Carrier Ace, missions won
+  (BDF and PALA ribbons), Untouchable, Fallout, Mutually Assured, Tailhook, Treetop Flyer,
+  High Flyer and Night Wings. (Mission Generator was removed.)
+- New WEAPONS tab: kills, shots, hits, accuracy and longest kill per weapon, including
+  modded weapons.
+- 5 new weapon ribbons: Missileer, Gunfighter, Bombardier, Long Shot and Marksman.
+- After-action report when a sortie ends.
+- Records: longest kill, highest altitude and a new service record card.
+- Stat card button that saves your profile as a PNG.
+- Modded aircraft without a display name now show their type name instead of "Unknown".
+- Unlock toasts now say what the unlock is for, e.g. "Air kills: 25".
+- Free Flight no longer counts combat (kills, deaths, nukes, weapons, wins) or affects
+  survival streaks. Flight stats still count. `CountFreeFlightCombat` turns combat back on.
+- Unlock toasts and the after-action report can be turned off in the config.
+- Daily stats backups (last 7 days). Save format v3; v1.0 saves upgrade automatically.
+
 ## 1.0.0
 - First public release.
 - PROFILE screen with tabs for Overview, Aircraft, Records and Medals.

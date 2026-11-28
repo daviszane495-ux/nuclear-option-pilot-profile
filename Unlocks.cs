@@ -8,8 +8,7 @@ namespace PilotProfile
 
     /// <summary>
     /// One title or ribbon. Progress is in display units (kills, hours, km, Mach, kt), so
-    /// the tier thresholds read naturally. Untracked unlocks need a game hook we don't
-    /// have yet; they show a "coming soon" counter.
+    /// the tier thresholds read naturally. Untracked unlocks (none since v1.1) show a "coming soon" counter.
     /// </summary>
     public sealed class UnlockDef
     {
@@ -81,7 +80,6 @@ namespace PilotProfile
             float Km(Stats s) => s.metersFlown / 1000f;
             float Mach(Stats s) => s.topSpeed / 340.3f;
             float BestSortie(Stats s) => Math.Max(s.bestSortieKills, s.currentSortie?.kills ?? 0);
-            float Untracked(Stats s) => 0f;
 
             // ---------------- Titles ----------------
             void T(string cat, string id, string name, string desc, float need, Func<Stats, float> p, string unit = "", bool tracked = true) =>
@@ -120,7 +118,7 @@ namespace PilotProfile
             T("Nuclear", "doomsday", "Doomsday", "100 nuclear detonations", 100, s => s.nukes);
             T("Nuclear", "destroyer_of_worlds", "Destroyer of Worlds", "10 Mt total yield", 10, s => s.nukeKilotonsTotal / 1000f, "Mt");
             T("Nuclear", "armageddon", "Armageddon", "100 Mt total yield", 100, s => s.nukeKilotonsTotal / 1000f, "Mt");
-            T("Nuclear", "first_strike", "First Strike", "Fire the first nuke of a match", 1, Untracked, tracked: false);
+            T("Nuclear", "first_strike", "First Strike", "Fire the first nuke of a match", 1, s => s.firstStrikes);
 
             T("Flight", "speed_demon", "Speed Demon", "Reach Mach 2", 2, Mach, "Mach");
             T("Flight", "mach_master", "Mach Master", "Reach Mach 2.5", 2.5f, Mach, "Mach");
@@ -133,8 +131,8 @@ namespace PilotProfile
             T("Flight", "survivor", "Survivor", "50 sorties in a row without dying", 50, s => s.bestSurvivalStreak);
             T("Flight", "immortal", "Immortal", "150 sorties in a row without dying", 150, s => s.bestSurvivalStreak);
             T("Flight", "phoenix", "Phoenix", "25 ejections", 25, s => s.ejections);
-            T("Flight", "night_owl", "Night Owl", "50 kills at night", 50, Untracked, tracked: false);
-            T("Flight", "carrier_ace", "Carrier Ace", "100 carrier landings", 100, Untracked, tracked: false);
+            T("Flight", "night_owl", "Night Owl", "50 kills at night", 50, s => s.killsNight);
+            T("Flight", "carrier_ace", "Carrier Ace", "100 carrier landings", 100, s => s.carrierLandings);
 
             T("Faction", "boscali_hero", "Boscali Hero", "1,000 kills flying for BDF", 1000, s => s.Peek("BDF").TotalKills);
             T("Faction", "boscali_legend", "Boscali Legend", "5,000 kills flying for BDF", 5000, s => s.Peek("BDF").TotalKills);
@@ -162,7 +160,7 @@ namespace PilotProfile
                 R(cat, k + "_distinguished", sd == "BDF" ? "BDF Distinguished Flying Cross" : "PALA Order of the Red Sky",
                     $"Sorties with 5+ kills and no death, for {sd}", new[] { c1, Gold, c1 }, s => s.Peek(sd).cleanSorties5, Tr(1, 5, 10, 25, 50));
                 R(cat, k + "_victory", sd == "BDF" ? "BDF Defender of the Homeland" : "PALA Liberation Ribbon",
-                    $"Missions won as {sd}", new[] { c1, c2, Gold, c2, c1 }, Untracked, Tr(1, 10, 50, 100, 250), tracked: false);
+                    $"Missions won as {sd}", new[] { c1, c2, Gold, c2, c1 }, s => s.Peek(sd).victories, Tr(1, 10, 50, 100, 250));
             }
 
             R("Combat", "first_blood", "First Blood", "Kills of any kind", new[] { PalaRed, White, PalaRed }, s => s.TotalKills, Tr(1, 100, 1000, 5000, 10000));
@@ -176,13 +174,13 @@ namespace PilotProfile
             R("Combat", "rotor_hunter", "Rotor Hunter", "Helicopter kills", new[] { Green, Black, Green }, s => s.killsHelicopter, Tr(10, 50, 100, 250, 500));
             R("Combat", "bomber_interceptor", "Bomber Interceptor", "Bomber kills", new[] { Black, Grey, Black }, s => s.killsBomber, Tr(10, 50, 100, 250, 500));
             R("Combat", "clean_hands", "Clean Hands", "Kills with zero teamkills", new[] { White, Teal, White }, s => s.teamkills == 0 ? s.TotalKills : 0, Tr(100, 500, 1000, 2500, 5000));
-            R("Combat", "untouchable", "Untouchable", "Kills in a sortie with no damage taken", new[] { White, Gold, White }, Untracked, Tr(5, 10, 25, 50, 100), tracked: false);
+            R("Combat", "untouchable", "Untouchable", "Kills in sorties where you took no damage", new[] { White, Gold, White }, s => s.untouchableKills + (s.currentSortie != null && !s.currentSortie.damaged ? s.currentSortie.kills : 0), Tr(5, 10, 25, 50, 100));
 
             R("Nuclear", "atomic_age", "Atomic Age", "Nuclear detonations", new[] { Amber, Black, Amber }, s => s.nukes, Tr(1, 10, 100, 250, 500));
             R("Nuclear", "kiloton_club", "Kiloton Club", "Total yield delivered (kt)", new[] { Black, Amber, Black }, s => s.nukeKilotonsTotal, Tr(100, 1000, 10000, 50000, 100000), "kt");
             R("Nuclear", "big_one", "Big One", "Biggest single blast (kt)", new[] { Amber, PalaRed, Amber }, s => s.nukeKilotonsMax, Tr(50, 500, 5000, 10000, 50000), "kt");
-            R("Nuclear", "fallout", "Fallout", "Units destroyed by your nukes", new[] { Green, Amber, Green }, Untracked, Tr(10, 50, 250, 1000, 2500), tracked: false);
-            R("Nuclear", "mutually_assured", "Mutually Assured", "Nuke and be nuked in one match", new[] { Amber, White, Amber }, Untracked, Tr(1, 5, 10, 25, 50), tracked: false);
+            R("Nuclear", "fallout", "Fallout", "Units destroyed by your nukes", new[] { Green, Amber, Green }, s => s.nukeKills, Tr(10, 50, 250, 1000, 2500));
+            R("Nuclear", "mutually_assured", "Mutually Assured", "Nuke and be nuked in one match", new[] { Amber, White, Amber }, s => s.mutuallyAssured, Tr(1, 5, 10, 25, 50));
 
             R("Flight", "sound_barrier", "Sound Barrier", "Top speed (Mach)", new[] { Sky, White, Sky }, Mach, Tr(1, 1.5f, 2, 2.25f, 2.5f), "Mach");
             R("Flight", "long_haul", "Long Haul", "Distance flown (km)", new[] { Sky, Navy, Sky }, Km, Tr(1000, 5000, 25000, 100000, 250000), "km");
@@ -190,17 +188,25 @@ namespace PilotProfile
             R("Flight", "sortie_count", "Sortie Count", "Sorties flown", new[] { Grey, White, Grey }, s => s.sorties, Tr(25, 100, 500, 1000, 2500));
             R("Flight", "iron_will", "Iron Will", "Sorties in a row survived", new[] { Grey, Gold, Grey }, s => s.bestSurvivalStreak, Tr(10, 25, 50, 100, 200));
             R("Flight", "silk_canopy", "Silk Canopy", "Ejections", new[] { White, Sky, White }, s => s.ejections, Tr(1, 10, 25, 50, 100));
-            R("Flight", "tailhook", "Tailhook", "Carrier landings", new[] { Navy, Gold, Navy }, Untracked, Tr(10, 50, 100, 250, 500), tracked: false);
-            R("Flight", "treetop", "Treetop Flyer", "Seconds below 30 m AGL", new[] { Green, Sky, Green }, Untracked, Tr(60, 300, 900, 1800, 3600), "s", tracked: false);
-            R("Flight", "high_flyer", "High Flyer", "Highest altitude (km)", new[] { Sky, Black, Sky }, Untracked, Tr(15, 20, 25, 30, 35), "km", tracked: false);
-            R("Flight", "night_wings", "Night Wings", "Hours flown at night", new[] { Black, Sky, Black }, Untracked, Tr(1, 10, 50, 100, 250), "h", tracked: false);
+            R("Flight", "tailhook", "Tailhook", "Carrier landings", new[] { Navy, Gold, Navy }, s => s.carrierLandings, Tr(10, 50, 100, 250, 500));
+            R("Flight", "treetop", "Treetop Flyer", "Seconds below 30 m AGL", new[] { Green, Sky, Green }, s => s.lowSeconds, Tr(60, 300, 900, 1800, 3600), "s");
+            R("Flight", "high_flyer", "High Flyer", "Highest altitude (km)", new[] { Sky, Black, Sky }, s => s.maxAltitude / 1000f, Tr(15, 20, 25, 30, 35), "km");
+            R("Flight", "night_wings", "Night Wings", "Hours flown at night", new[] { Black, Sky, Black }, s => s.nightSeconds / 3600f, Tr(1, 10, 50, 100, 250), "h");
+
+            // ---------------- Weapons (v1.1) ----------------
+            float Kind(Stats s, string k) { int n = 0; foreach (var w in s.weapons) if (w.kind == k) n += w.kills; return n; }
+            R("Weapons", "missileer", "Missileer", "Missile kills", new[] { Grey, PalaRed, White, PalaRed, Grey }, s => Kind(s, "missile"), Tr(10, 50, 250, 1000, 2500));
+            R("Weapons", "gunfighter", "Gunfighter", "Gun kills", new[] { Rust, Gold, Rust }, s => Kind(s, "gun"), Tr(5, 25, 100, 250, 500));
+            R("Weapons", "bombardier", "Bombardier", "Bomb kills", new[] { Black, Rust, Gold, Rust, Black }, s => Kind(s, "bomb"), Tr(10, 50, 250, 1000, 2500));
+            R("Weapons", "long_shot", "Long Shot", "Longest kill (km)", new[] { Navy, Teal, Navy }, s => s.longestKillKm, Tr(10, 25, 50, 80, 120), "km");
+            R("Weapons", "marksman", "Marksman", "Missile/bomb accuracy % (min. 50 launched)", new[] { White, Black, Gold, Black, White },
+                s => { int f = 0, h = 0; foreach (var w in s.weapons) if (w.kind != "gun") { f += w.fired; h += w.hits; } return f < 50 ? 0 : 100f * h / f; }, Tr(40, 50, 60, 70, 80), "%");
 
             R("Career", "versatility", "Versatility", "Different aircraft types flown", new[] { Teal, Gold, Teal }, s => s.aircraft.Count, Tr(2, 4, 6, 8, 10));
             R("Career", "specialist", "Specialist", "Hours in your most-flown airframe", new[] { Teal, Navy, Teal },
                 s => { float m = 0; foreach (var a in s.aircraft) m = Math.Max(m, a.seconds); return m / 3600f; }, Tr(25, 100, 250, 500, 1000), "h");
             R("Career", "dual_service", "Dual Service", "Earn any BDF and any PALA ribbon", new[] { BdfBlue, White, PalaRed },
                 s => HasAny(s, "bdf_") && HasAny(s, "pala_") ? 1 : 0, Tr(1));
-            R("Career", "mission_generator", "Mission Generator", "nomgen missions completed", new[] { Grey, Teal, Grey }, Untracked, Tr(1, 10, 50, 100, 250), tracked: false);
             return l;
         }
 
@@ -221,10 +227,33 @@ namespace PilotProfile
                 if (st == null) s.unlocks.Add(st = new UnlockState { id = d.Id });
                 st.tier = tier;
                 st.unlockedUtc = DateTime.UtcNow.ToString("o");
-                news.Add(d.Kind == UnlockKind.Title ? $"Title unlocked: {d.Name}" : $"Ribbon earned: {d.Name} {Roman(tier)}");
+                news.Add(d.Kind == UnlockKind.Title ? $"Title unlocked: {d.Name}\n{d.Description}"
+                    : $"Ribbon earned: {d.Name} {Roman(tier)}\n{d.Description}: {Fmt(d.Tiers[tier - 1])}{(d.Unit == "" ? "" : " " + d.Unit)}");
             }
             return news;
         }
+
+        /// <summary>The n tracked unlocks closest to their next tier (for the after-action report).</summary>
+        public static List<(UnlockDef d, float have, float next)> Closest(Stats s, int n)
+        {
+            var l = new List<(UnlockDef, float, float, float)>();
+            foreach (var d in All)
+            {
+                if (!d.Tracked || d.Id == "recruit") continue;
+                float v = d.Progress(s);
+                int t = d.TierFor(v);
+                if (t >= d.Tiers.Length) continue;
+                float next = d.Tiers[t];
+                if (next <= 0) continue;
+                l.Add((d, v, next, v / next));
+            }
+            l.Sort((a, b) => b.Item4.CompareTo(a.Item4));
+            var r = new List<(UnlockDef, float, float)>();
+            for (int i = 0; i < l.Count && i < n; i++) r.Add((l[i].Item1, l[i].Item2, l[i].Item3));
+            return r;
+        }
+
+        static string Fmt(float v) => v == Math.Floor(v) ? v.ToString("N0") : v.ToString("0.##");
 
         public static string Roman(int n) => n switch { 1 => "I", 2 => "II", 3 => "III", 4 => "IV", 5 => "V", _ => "" };
 

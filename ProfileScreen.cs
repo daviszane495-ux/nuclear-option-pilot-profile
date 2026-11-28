@@ -60,11 +60,11 @@ namespace PilotProfile
             sample.Length > 0 && sample == sample.ToUpperInvariant() ? word.ToUpperInvariant() : word;
     }
 
-    /// <summary>The profile overlay: header + OVERVIEW / AIRCRAFT / RECORDS / MEDALS tabs.</summary>
+    /// <summary>The profile overlay: header + OVERVIEW / AIRCRAFT / WEAPONS / RECORDS / MEDALS tabs.</summary>
     internal sealed class ProfileScreen : MonoBehaviour
     {
         static ProfileScreen _open;
-        static readonly string[] Tabs = { "Overview", "Aircraft", "Records", "Medals" };
+        static readonly string[] Tabs = { "Overview", "Aircraft", "Weapons", "Records", "Medals" };
 
         Stats S => Plugin.Instance.Stats;
         RectTransform _header, _tabRow, _content;
@@ -171,9 +171,33 @@ namespace PilotProfile
                 (fav != null ? $"   ·   favourite: {fav.name}" : ""), 16, UIKit.Muted).gameObject, h: 24);
 
             var right = UIKit.Rect(_header, "Right");
-            UIKit.Layout<VerticalLayoutGroup>(right.gameObject, 0);
-            UIKit.Size(right.gameObject, 170);
-            UIKit.GameButton(right, "Close", Close, 170, 46);
+            UIKit.Layout<VerticalLayoutGroup>(right.gameObject, 8);
+            UIKit.Size(right.gameObject, 260);
+            UIKit.GameButton(right, "Close", Close, 260, 46);
+            UIKit.GameButton(right, "Download stat card", SaveCard, 260, 46);
+        }
+
+        void SaveCard()
+        {
+            var dir = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "PilotProfile", "cards");
+            System.IO.Directory.CreateDirectory(dir);
+            var file = System.IO.Path.Combine(dir, $"stat-card-{DateTime.Now:yyyy-MM-dd-HHmmss}.png");
+            StartCoroutine(Capture(file));
+        }
+
+        System.Collections.IEnumerator Capture(string file)
+        {
+            ShowTab(0);
+            var tip = transform.Find("Tooltip");
+            if (tip != null) tip.gameObject.SetActive(false);
+            yield return new WaitForEndOfFrame();
+            yield return new WaitForEndOfFrame();
+            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            System.IO.File.WriteAllBytes(file, tex.EncodeToPNG());
+            Destroy(tex);
+            if (tip != null) tip.gameObject.SetActive(true);
+            Plugin.Log($"Stat card saved to {file}");
+            Plugin.Instance.ShowMessage($"Stat card saved: {System.IO.Path.GetFileName(file)}");
         }
 
         static string PilotName()
@@ -194,7 +218,7 @@ namespace PilotProfile
             {
                 int idx = i;
                 string label = i == _tab ? $"[ {Tabs[i].ToUpperInvariant()} ]" : Tabs[i].ToUpperInvariant();
-                UIKit.GameButton(_tabRow, label, () => ShowTab(idx), 210, 46);
+                UIKit.GameButton(_tabRow, label, () => ShowTab(idx), 200, 46);
             }
         }
 
@@ -208,7 +232,8 @@ namespace PilotProfile
             {
                 case 0: Overview(c); break;
                 case 1: Aircraft(c); break;
-                case 2: Records(c); break;
+                case 2: Weapons(c); break;
+                case 3: Records(c); break;
                 default: Medals(c); break;
             }
         }
@@ -309,6 +334,30 @@ namespace PilotProfile
             catch { return new System.Collections.Generic.List<string>(); }
         }
 
+        // ------------------------------------------------------------------ weapons
+
+        void Weapons(Transform c)
+        {
+            var ws = S.weapons.Where(w => w.kills > 0 || w.fired > 0 || w.hits > 0).OrderByDescending(w => w.kills).ThenByDescending(w => w.fired).ToList();
+            int fired = ws.Where(w => w.kind != "gun").Sum(w => w.fired), hits = ws.Where(w => w.kind != "gun").Sum(w => w.hits);
+            int Kills(string k) => ws.Where(w => w.kind == k).Sum(w => w.kills);
+            Tiles(c, ("Missile kills", Kills("missile").ToString("N0"), UIKit.Text), ("Bomb kills", Kills("bomb").ToString("N0"), UIKit.Text),
+                     ("Gun kills", Kills("gun").ToString("N0"), UIKit.Text),
+                     ("Accuracy", fired == 0 ? "-" : $"{100f * hits / fired:0}%", UIKit.Amber));
+            UIKit.Size(UIKit.Label(c, "Accuracy counts missiles and bombs that damaged something, out of those launched. Guns show hits only. " +
+                "Weapon stats start from v1.1; earlier kills are not split by weapon.", 14, UIKit.Muted).gameObject, h: 40);
+            if (ws.Count == 0) { UIKit.Label(c, "Fire something to start your weapon record.", 18, UIKit.Muted); return; }
+            var card = Card(c, "By weapon");
+            int max = Math.Max(1, ws.Max(w => w.kills));
+            foreach (var w in ws)
+            {
+                string detail = w.kind == "gun" ? $"{w.kills} kills · {w.hits:N0} hits"
+                    : $"{w.kills} kills · {w.fired} fired · {(w.fired == 0 ? "-" : $"{100f * w.hits / w.fired:0}%")}";
+                if (w.longestKillKm > 0) detail += $" · longest {w.longestKillKm:0.0} km";
+                BarRow(card, w.name, detail, (float)w.kills / max, w.kind == "gun" ? UIKit.Muted : UIKit.Amber, 300);
+            }
+        }
+
         // ------------------------------------------------------------------ records
 
         void Records(Transform c)
@@ -321,13 +370,22 @@ namespace PilotProfile
             KeyValue(pb, "Longest survival streak", $"{S.bestSurvivalStreak} sorties (current {S.survivalStreak})");
             KeyValue(pb, "Stealth aircraft downed", S.killsStealth.ToString("N0"));
             KeyValue(pb, "Ejections", S.ejections.ToString("N0"));
+            KeyValue(pb, "Longest kill", S.longestKillKm > 0 ? $"{S.longestKillKm:0.0} km" : "-");
+            KeyValue(pb, "Highest altitude", $"{S.maxAltitude / 1000f:0.0} km");
+
+            var more = Card(c, "Service record");
+            KeyValue(more, "Carrier landings", S.carrierLandings.ToString("N0"));
+            KeyValue(more, "Night flying", $"{S.nightSeconds / 3600f:0.0} h   ·   {S.killsNight:N0} kills at night");
+            KeyValue(more, "Low flying (under 30 m)", $"{S.lowSeconds / 60f:0} min");
+            KeyValue(more, "Kills without taking damage", S.untouchableKills.ToString("N0"));
+            KeyValue(more, "First strikes  ·  nuke kills  ·  mutual nukes", $"{S.firstStrikes}  ·  {S.nukeKills:N0}  ·  {S.mutuallyAssured}");
             if (S.teamkills > 0) KeyValue(pb, "Teamkills", S.teamkills.ToString("N0"));
 
             var sides = Card(c, "Service by faction");
             foreach (var side in new[] { "BDF", "PALA" })
             {
                 var f = S.Peek(side);
-                KeyValue(sides, side, $"{f.TotalKills:N0} kills   ·   {f.nukes} nukes   ·   {f.flightSeconds / 3600f:0.0} h");
+                KeyValue(sides, side, $"{f.TotalKills:N0} kills   ·   {f.victories} wins   ·   {f.nukes} nukes   ·   {f.flightSeconds / 3600f:0.0} h");
             }
 
             var most = Card(c, "Most destroyed");
@@ -345,7 +403,7 @@ namespace PilotProfile
             UIKit.Size(UIKit.Label(c, $"{got} of {Unlocks.All.Count} unlocked. Titles can be equipped once unlocked.", 16, UIKit.Muted).gameObject, h: 24);
             foreach (var group in new[] { (UnlockKind.Title, "Combat"), (UnlockKind.Title, "Nuclear"), (UnlockKind.Title, "Flight"),
                                           (UnlockKind.Title, "Faction"), (UnlockKind.Ribbon, "BDF"), (UnlockKind.Ribbon, "PALA"),
-                                          (UnlockKind.Ribbon, "Combat"), (UnlockKind.Ribbon, "Nuclear"), (UnlockKind.Ribbon, "Flight"),
+                                          (UnlockKind.Ribbon, "Combat"), (UnlockKind.Ribbon, "Weapons"), (UnlockKind.Ribbon, "Nuclear"), (UnlockKind.Ribbon, "Flight"),
                                           (UnlockKind.Ribbon, "Career") })
             {
                 var defs = Unlocks.All.Where(d => d.Kind == group.Item1 && d.Category == group.Item2).ToList();
@@ -402,7 +460,7 @@ namespace PilotProfile
             else if (tier > 0 && S.equippedTitle == d.Id)
                 UIKit.Size(UIKit.Label(row.transform, "EQUIPPED", 16, UIKit.Amber, TextAnchor.MiddleCenter).gameObject, 130, 30);
             else if (tier > 0)
-                UIKit.GameButton(row.transform, "Equip", () => { S.equippedTitle = d.Id; Plugin.Instance.SaveNow(); BuildHeader(); ShowTab(3); }, 130, 40);
+                UIKit.GameButton(row.transform, "Equip", () => { S.equippedTitle = d.Id; Plugin.Instance.SaveNow(); BuildHeader(); ShowTab(4); }, 130, 40);
             else
                 UIKit.Size(UIKit.Label(row.transform, "LOCKED", 16, UIKit.Muted, TextAnchor.MiddleCenter).gameObject, 130, 30);
         }
