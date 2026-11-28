@@ -51,6 +51,28 @@ namespace PilotProfile
         public List<string> unlocked = new List<string>();
     }
 
+    [Serializable]
+    public class HistoryEntry
+    {
+        public string utc;
+        public string text;
+    }
+
+    [Serializable]
+    public class KillRecord
+    {
+        public string utc, target, weapon, aircraft;
+        public float km;
+    }
+
+    [Serializable]
+    public class MissionBest
+    {
+        public string mission;
+        public int plays, wins, bestKills;
+        public string lastResult = "", lastUtc = "";
+    }
+
     /// <summary>Per-weapon totals, keyed by the weapon's in-game name.</summary>
     [Serializable]
     public class WeaponStats
@@ -92,7 +114,7 @@ namespace PilotProfile
     [Serializable]
     public class Stats
     {
-        public int version = 3;
+        public int version = 4;
 
         // Combat (kills credited to the local player's current aircraft)
         public int killsAircraft, killsVehicle, killsBuilding, killsShip, killsMissile;
@@ -119,6 +141,19 @@ namespace PilotProfile
         public float nightSeconds, lowSeconds, maxAltitude; // seconds, seconds below 30 m AGL, metres
         public float longestKillKm;
         public List<WeaponStats> weapons = new List<WeaponStats>();
+
+        // v1.2: secrets, history, kill feed, mission bests
+        public int secretDeadMan, secretSplash, secretLowKill, secretSpeedKill, secretOwnGoal, secretNightDeck;
+        public List<HistoryEntry> history = new List<HistoryEntry>();
+        public List<KillRecord> killFeed = new List<KillRecord>();
+        public List<MissionBest> missions = new List<MissionBest>();
+
+        // v1.2: profile customisation ("" / empty = automatic)
+        public string motto = "";
+        public string banner = "auto";
+        public List<string> showcase = new List<string>();
+        public List<string> displayedRibbons = new List<string>();
+        public List<string> displayedMedals = new List<string>();
 
         // Sorties
         public int bestSortieKills;
@@ -171,6 +206,29 @@ namespace PilotProfile
                 weapons.Add(w);
             }
             return w;
+        }
+
+        public MissionBest Mission(string name)
+        {
+            var m = missions.Find(x => x.mission == name);
+            if (m == null)
+            {
+                m = new MissionBest { mission = name };
+                missions.Add(m);
+            }
+            return m;
+        }
+
+        public void AddHistory(string text, string utc = null)
+        {
+            history.Add(new HistoryEntry { utc = utc ?? DateTime.UtcNow.ToString("o"), text = text });
+            if (history.Count > 300) history.RemoveAt(0);
+        }
+
+        public void AddKill(KillRecord k)
+        {
+            killFeed.Add(k);
+            if (killFeed.Count > 20) killFeed.RemoveAt(0);
         }
 
         public int UnlockedTier(string id) => unlocks.Find(x => x.id == id)?.tier ?? 0;
@@ -226,10 +284,18 @@ namespace PilotProfile
                 s.recentSorties ??= new List<SortieRecord>();
                 s.unlocks ??= new List<UnlockState>();
                 s.weapons ??= new List<WeaponStats>();
+                s.history ??= new List<HistoryEntry>();
+                s.killFeed ??= new List<KillRecord>();
+                s.missions ??= new List<MissionBest>();
+                s.showcase ??= new List<string>();
+                s.displayedRibbons ??= new List<string>();
+                s.displayedMedals ??= new List<string>();
+                s.motto ??= "";
+                if (string.IsNullOrEmpty(s.banner)) s.banner = "auto";
                 foreach (var r in s.recentSorties) r.unlocked ??= new List<string>();
                 if (s.currentSortie != null) s.currentSortie.unlocked ??= new List<string>();
                 if (string.IsNullOrEmpty(s.equippedTitle)) s.equippedTitle = "recruit";
-                s.version = 3; // v2 -> v3: new fields default to zero; nothing to convert
+                s.version = 4; // older versions: new fields default to zero/empty; history is seeded by Unlocks
                 return s;
             }
             catch (Exception e)

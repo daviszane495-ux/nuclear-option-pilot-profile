@@ -17,6 +17,7 @@ namespace PilotProfile
         public float[] Tiers;
         public Func<Stats, float> Progress;
         public bool Tracked = true;
+        public bool Hidden;     // secret: name and description shown as ??? until unlocked
         public Color[] Stripes; // ribbon colours, left to right
 
         public int TierFor(float value)
@@ -48,10 +49,43 @@ namespace PilotProfile
             "speed_demon", "around_the_world", "cockpit_resident", "survivor", "boscali_hero", "primevan_vanguard", "mercenary" };
 
         /// <summary>1 bronze, 2 silver, 3 gold: the rung on that title's ladder.</summary>
-        public static int MedalMetal(UnlockDef d) => GoldTitles.Contains(d.Id) ? 3 : SilverTitles.Contains(d.Id) ? 2 : 1;
+        public static int MedalMetal(UnlockDef d) => d.Category == "Secret" || GoldTitles.Contains(d.Id) ? 3 : SilverTitles.Contains(d.Id) ? 2 : 1;
+
+        // ---------------- Rank ----------------
+        public static readonly (string name, int points)[] Ranks =
+        {
+            ("Pilot Officer", 0), ("Flying Officer", 15), ("Flight Lieutenant", 40), ("Squadron Leader", 75),
+            ("Wing Commander", 120), ("Group Captain", 175), ("Air Commodore", 240), ("Air Vice-Marshal", 315),
+            ("Air Marshal", 400), ("Air Chief Marshal", 490),
+        };
+
+        /// <summary>Rank points: titles 1/3/6 by medal metal (secrets 5), ribbons 2 per tier.</summary>
+        public static int Points(Stats s)
+        {
+            int p = 0;
+            foreach (var d in All)
+            {
+                int t = s.UnlockedTier(d.Id);
+                if (t <= 0 || d.Id == "recruit") continue;
+                if (d.Kind == UnlockKind.Ribbon) p += 2 * t;
+                else if (d.Category == "Secret") p += 5;
+                else p += MedalMetal(d) == 3 ? 6 : MedalMetal(d) == 2 ? 3 : 1;
+            }
+            return p;
+        }
+
+        public static int RankIndex(Stats s)
+        {
+            int p = Points(s), i = 0;
+            while (i + 1 < Ranks.Length && p >= Ranks[i + 1].points) i++;
+            return i;
+        }
+
+        public static string RankName(Stats s) => Ranks[RankIndex(s)].name;
 
         public static string MedalGlyph(UnlockDef d) => d.Category switch
         {
+            "Secret" => "star",
             "Nuclear" => "trefoil",
             "Flight" => "wings",
             "Faction" => "shield",
@@ -64,6 +98,7 @@ namespace PilotProfile
             if (d.Id.StartsWith("primevan")) return new[] { PalaRed, Black, PalaRed };
             return d.Category switch
             {
+                "Secret" => new[] { Black, Gold, Black, Gold, Black },
                 "Nuclear" => new[] { Amber, Black, Amber },
                 "Flight" => new[] { Sky, White, Sky },
                 "Faction" => new[] { BdfBlue, White, PalaRed },
@@ -141,6 +176,17 @@ namespace PilotProfile
             T("Faction", "mercenary", "Mercenary", "250 kills for both factions", 250, s => Math.Min(s.Peek("BDF").TotalKills, s.Peek("PALA").TotalKills));
             T("Faction", "soldier_of_fortune", "Soldier of Fortune", "1,000 kills for both factions", 1000, s => Math.Min(s.Peek("BDF").TotalKills, s.Peek("PALA").TotalKills));
 
+            // ---------------- Secret titles ----------------
+            void X(string id, string name, string desc, Func<Stats, float> p) =>
+                l.Add(new UnlockDef { Kind = UnlockKind.Title, Category = "Secret", Id = id, Name = name, Description = desc,
+                    Tiers = new[] { 1f }, Progress = p, Hidden = true });
+            X("dead_mans_hand", "Dead Man's Hand", "Score a kill after you've been shot down or ejected", s => s.secretDeadMan);
+            X("splash_two", "Splash Two", "Down two aircraft within 10 seconds", s => s.secretSplash);
+            X("grass_cutter", "Grass Cutter", "Score a kill while below 15 m", s => s.secretLowKill);
+            X("speed_kill", "Speed Kills", "Score a kill above Mach 2", s => s.secretSpeedKill);
+            X("own_goal", "Own Goal", "Be caught by your own nuke", s => s.secretOwnGoal);
+            X("night_trap", "Night Trap", "Land on a carrier at night", s => s.secretNightDeck);
+
             // ---------------- Ribbons (5 tiers) ----------------
             void R(string cat, string id, string name, string desc, Color[] stripes, Func<Stats, float> p, float[] tiers, string unit = "", bool tracked = true) =>
                 l.Add(new UnlockDef { Kind = UnlockKind.Ribbon, Category = cat, Id = id, Name = name, Description = desc,
@@ -216,6 +262,8 @@ namespace PilotProfile
         public static List<string> Evaluate(Stats s)
         {
             var news = new List<string>();
+            if (s.history.Count == 0) SeedHistory(s);
+            int rankBefore = RankIndex(s);
             foreach (var d in All)
             {
                 if (!d.Tracked) continue;
@@ -229,6 +277,13 @@ namespace PilotProfile
                 st.unlockedUtc = DateTime.UtcNow.ToString("o");
                 news.Add(d.Kind == UnlockKind.Title ? $"Title unlocked: {d.Name}\n{d.Description}"
                     : $"Ribbon earned: {d.Name} {Roman(tier)}\n{d.Description}: {Fmt(d.Tiers[tier - 1])}{(d.Unit == "" ? "" : " " + d.Unit)}");
+                s.AddHistory(d.Kind == UnlockKind.Title ? $"Title: {d.Name}" : $"Ribbon: {d.Name} {Roman(tier)}");
+            }
+            int rankAfter = RankIndex(s);
+            if (rankAfter > rankBefore)
+            {
+                news.Add($"Promoted to {Ranks[rankAfter].name}\n{Points(s)} rank points");
+                s.AddHistory($"Promoted to {Ranks[rankAfter].name}");
             }
             return news;
         }
@@ -251,6 +306,21 @@ namespace PilotProfile
             var r = new List<(UnlockDef, float, float)>();
             for (int i = 0; i < l.Count && i < n; i++) r.Add((l[i].Item1, l[i].Item2, l[i].Item3));
             return r;
+        }
+
+        /// <summary>First run on v1.2: build the timeline from existing unlock dates.</summary>
+        static void SeedHistory(Stats s)
+        {
+            var seeded = new List<(string utc, string text)>();
+            foreach (var u in s.unlocks)
+            {
+                var d = Get(u.id);
+                if (d == null || d.Id == "recruit") continue;
+                seeded.Add((u.unlockedUtc ?? "", d.Kind == UnlockKind.Title ? $"Title: {d.Name}" : $"Ribbon: {d.Name} {Roman(u.tier)}"));
+            }
+            seeded.Sort((a, b) => string.CompareOrdinal(a.utc, b.utc));
+            foreach (var (utc, text) in seeded) s.AddHistory(text, utc);
+            if (s.history.Count == 0) s.AddHistory("Joined the squadron");
         }
 
         static string Fmt(float v) => v == Math.Floor(v) ? v.ToString("N0") : v.ToString("0.##");

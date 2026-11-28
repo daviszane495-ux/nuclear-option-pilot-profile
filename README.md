@@ -6,8 +6,8 @@ to unlock.
 
 ## Features
 - **PROFILE button** on the main menu, under WORKSHOP, styled like the game's own buttons.
-- **Header:** your Steam name, your equipped title, a ribbon rack and a medal case.
-  Hover a ribbon or medal to see what it's for.
+- **Header:** your Steam avatar and name, your rank and equipped title, your motto, and a
+  ribbon rack and medal case you choose. Hover a ribbon or medal to see what it's for.
 - **Overview:** kills, deaths, K/D, sorties, flight time, distance, top speed and nukes.
   Also kills by class, your nuclear record, and your last 10 sorties (hover for details).
 - **Aircraft:** a hangar card for every aircraft, with hours, distance, kills, deaths
@@ -16,14 +16,20 @@ to unlock.
   plus your longest kill with each.
 - **Records:** personal bests, a service record (carrier landings, night flying, low
   flying, missions won), service by faction, and the units you've destroyed most.
-- **Medals:** 51 titles and 51 five-tier ribbons, each with a progress bar.
+- **Medals:** 57 titles (6 secret) and 51 five-tier ribbons, each with a progress bar.
   - Faction ribbons count only what you do while flying for that side
     (BDF in blue, PALA in red).
   - Equip any title you've unlocked.
 - **After-action report** when a sortie ends: kills, time, distance, top speed, damage
   taken, anything you unlocked, and the three unlocks you're closest to.
 - **Unlock toasts** when you earn something, and an **F8** quick-stats window in flight.
-- **Stat card:** one click saves your profile as a PNG to share.
+- **Ranks:** 10 RAF ranks from Pilot Officer to Air Chief Marshal, earned with points
+  from titles (1/3/6 by medal, 5 for secrets) and ribbon tiers (2 each).
+- **Customise:** motto, banner colour, 4 showcase stats, and which ribbons and medals
+  are on display.
+- **Secret titles:** 6 hidden titles to discover.
+- **Records:** unlock history, your last 20 kills, and per-mission records.
+- **Stat card:** one click saves a 1200 x 630 profile card as a PNG to share.
 - **Free Flight** counts flight stats only. Kills, deaths, nukes, weapons and wins there
   don't count, so combat titles and ribbons are earned in real missions.
 
@@ -85,6 +91,7 @@ The game's DLLs are referenced from your install for compiling only, and none ar
 | `Plugin.cs` | Harmony hooks, tracking, F8 window, toasts |
 | `Stats.cs` | Saved data model (uses the Newtonsoft.Json that ships with the game) |
 | `Unlocks.cs` | Title and ribbon definitions, medal looks |
+| `Profile.cs` | Steam avatar, showcase stats, banners, ribbon/medal display picks |
 | `ProfileScreen.cs` | Main-menu button and profile screen |
 | `UIKit.cs` | uGUI helpers, procedural medal sprites, tooltips |
 

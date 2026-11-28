@@ -117,7 +117,10 @@ namespace PilotProfile
         public static Button GameButton(Transform parent, string text, UnityAction onClick, float width, float height)
         {
             Button b;
-            if (ButtonTemplate != null)
+            // The game's button template ignores scroll clipping (it draws over the header
+            // when scrolled), so buttons inside a scroll view are built plain.
+            bool inScroll = parent != null && parent.GetComponentInParent<RectMask2D>() != null;
+            if (ButtonTemplate != null && !inScroll)
             {
                 var go = UnityEngine.Object.Instantiate(ButtonTemplate, parent, false);
                 go.name = "PP_" + text;
@@ -127,8 +130,19 @@ namespace PilotProfile
             }
             else
             {
-                var img = Box(parent, "PP_" + text, Card);
+                var img = Box(parent, "PP_" + text, Color.white);
                 b = img.gameObject.AddComponent<Button>();
+                b.targetGraphic = img;
+                b.colors = new ColorBlock
+                {
+                    normalColor = new Color(0.45f, 0.47f, 0.5f, 0.95f),
+                    highlightedColor = new Color(0.58f, 0.61f, 0.66f, 1f),
+                    pressedColor = new Color(0.36f, 0.38f, 0.41f, 1f),
+                    selectedColor = new Color(0.45f, 0.47f, 0.5f, 0.95f),
+                    disabledColor = new Color(0.3f, 0.3f, 0.3f, 0.6f),
+                    colorMultiplier = 1f,
+                    fadeDuration = 0.08f,
+                };
                 Stretch(Label(img.transform, text, 18, Text, TextAnchor.MiddleCenter).rectTransform);
             }
             b.onClick = new Button.ButtonClickedEvent(); // drop the template's persistent listeners

@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.1.1";
+        public const string Version = "1.2.0";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -119,6 +119,7 @@ namespace PilotProfile
                 // period so late kill messages (our own death) still count.
                 if (Stats.currentSortie != null)
                 {
+                    _downed = true;
                     _offTimer += Time.unscaledDeltaTime;
                     if (_offTimer > 4f) CloseSortie();
                 }
@@ -144,6 +145,7 @@ namespace PilotProfile
             _haveLocal = true;
             _localId = aircraft.persistentID;
             _wasLanded = true;
+            _downed = false;
             var def = aircraft.definition;
             // Modded aircraft may lack a display name; fall back to the type key, then the object name.
             _localName = def != null && !string.IsNullOrEmpty(def.unitName) ? def.unitName
@@ -215,10 +217,13 @@ namespace PilotProfile
             else if (!_wasLanded && OnShip(aircraft))
             {
                 Stats.carrierLandings++;
+                if (IsNight()) Stats.secretNightDeck++;
                 Toast("Carrier landing");
             }
             _wasLanded = landed;
             _lastPos = aircraft.transform.position;
+            _lastSpeed = speed;
+            _lastAgl = aircraft.radarAlt;
             if (speed > a.topSpeed) a.topSpeed = speed;
             if (speed > Stats.topSpeed)
             {
@@ -240,6 +245,7 @@ namespace PilotProfile
                 if (Stats.currentSortie != null) Stats.currentSortie.died = true;
                 bool byEnemy = !killer.Equals(killed) && UnitRegistry.TryGetPersistentUnit(killer, out _);
                 if (byEnemy) Stats.deathsShotDown++; else Stats.deathsOther++;
+                if (Time.time - _lastOurNuke < 15f) Stats.secretOwnGoal++;
                 SaveNow();
                 return;
             }
@@ -263,8 +269,21 @@ namespace PilotProfile
             }
             Stats.Aircraft(_localName).kills++;
             if (Stats.currentSortie != null) Stats.currentSortie.kills++;
-            CreditWeapon(killed, victim);
+            var (wName, km) = CreditWeapon(killed, victim);
             if (IsNight()) Stats.killsNight++;
+            if (_downed) Stats.secretDeadMan++;
+            else
+            {
+                if (_lastAgl < 15f && _lastSpeed > 30f) Stats.secretLowKill++;
+                if (_lastSpeed / MetresPerSecondAtMach1 >= 2f) Stats.secretSpeedKill++;
+            }
+            if (type == KillType.Aircraft)
+            {
+                if (Time.time - _lastAirKill < 10f) Stats.secretSplash++;
+                _lastAirKill = Time.time;
+            }
+            Stats.AddKill(new KillRecord { utc = DateTime.UtcNow.ToString("o"), target = victim?.definition?.unitName ?? type.ToString(),
+                weapon = wName, aircraft = _localName, km = km });
             if (Time.time - _lastOurNuke < 10f)
             {
                 Stats.nukeKills++;
@@ -355,7 +374,8 @@ namespace PilotProfile
 
         // --- v1.1 tracking ---------------------------------------------------------
 
-        private float _offTimer;
+        private float _offTimer, _lastSpeed, _lastAgl = 999f, _lastAirKill = -999f;
+        private bool _downed;
         private bool _wasLanded;
         private Vector3 _lastPos;
         private string _matchMission;
@@ -394,6 +414,14 @@ namespace PilotProfile
             _offTimer = 0f;
             var s = Stats.EndSortie();
             _haveLocal = false;
+            if (s != null && !s.freeFlight && !string.IsNullOrEmpty(s.mission))
+            {
+                var mb = Stats.Mission(s.mission);
+                mb.plays++;
+                if (s.kills > mb.bestKills) mb.bestKills = s.kills;
+                mb.lastUtc = s.endedUtc;
+                if (!string.IsNullOrEmpty(s.result)) mb.lastResult = s.result;
+            }
             if (s != null && _showReport.Value && s.seconds > 20f) _report = s;
             SaveNow();
         }
@@ -471,9 +499,10 @@ namespace PilotProfile
                 _lastWeapon[victim.persistentID] = ("Nuclear weapon", "missile", Time.time);
         }
 
-        private void CreditWeapon(PersistentID killed, PersistentUnit victim)
+        private (string name, float km) CreditWeapon(PersistentID killed, PersistentUnit victim)
         {
             string name = "Other", kind = "";
+            float dist = 0f;
             if (_lastWeapon.TryGetValue(killed, out var w) && Time.time - w.t < 90f) { name = w.name; kind = w.kind; }
             var ws = Stats.Weapon(name, kind);
             ws.kills++;
@@ -482,6 +511,7 @@ namespace PilotProfile
                 if (victim?.unit != null)
                 {
                     float km = Vector3.Distance(_lastPos, victim.unit.transform.position) / 1000f;
+                    if (km < 500f) dist = km;
                     if (km < 500f)
                     {
                         if (km > ws.longestKillKm) ws.longestKillKm = km;
@@ -490,12 +520,19 @@ namespace PilotProfile
                 }
             }
             catch { /* victim gone */ }
+            return (name, dist);
         }
 
         internal void OnFinish(GameResolution resolution)
         {
             if (GameManager.gameResolution != GameResolution.Ongoing || _matchSorties == 0 || InFreeFlight) return;
             if (Stats.currentSortie != null) Stats.currentSortie.result = resolution.ToString();
+            if (!string.IsNullOrEmpty(_matchMission))
+            {
+                var mb = Stats.Mission(_matchMission);
+                mb.lastResult = resolution.ToString();
+                if (resolution == GameResolution.Victory) mb.wins++;
+            }
             if (resolution == GameResolution.Victory)
             {
                 var f = SideStats();
@@ -533,6 +570,43 @@ namespace PilotProfile
             }, "After-action report");
         }
 
+        private bool _mottoOpen;
+        private string _mottoDraft = "";
+        private Action _mottoDone;
+        private Rect _mottoRect;
+        internal const int MottoMax = 60;
+
+        internal void EditMotto(Action done)
+        {
+            _mottoDraft = Stats.motto ?? "";
+            _mottoDone = done;
+            _mottoOpen = true;
+            _mottoRect = new Rect((Screen.width - 560) / 2f, Screen.height * 0.35f, 560, 10);
+        }
+
+        private void DrawMottoEditor()
+        {
+            GUI.depth = -100;
+            _mottoRect = GUILayout.Window(0x5052_4F48, _mottoRect, id =>
+            {
+                GUILayout.Label($"Your motto (up to {MottoMax} characters):");
+                GUI.SetNextControlName("motto");
+                _mottoDraft = GUILayout.TextField(_mottoDraft, MottoMax);
+                GUI.FocusControl("motto");
+                GUILayout.BeginHorizontal();
+                bool save = GUILayout.Button("Save") || (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Return);
+                if (save)
+                {
+                    Stats.motto = _mottoDraft.Trim();
+                    _mottoOpen = false;
+                    SaveNow();
+                    _mottoDone?.Invoke();
+                }
+                if (GUILayout.Button("Cancel")) _mottoOpen = false;
+                GUILayout.EndHorizontal();
+            }, "Edit motto");
+        }
+
         // --- persistence + UI ------------------------------------------------------
 
         internal void SaveNow()
@@ -562,6 +636,7 @@ namespace PilotProfile
         {
             if (_show) _window = GUILayout.Window(0x5052_4F46, _window, DrawWindow, "Pilot Profile");
             if (_report != null) DrawReport();
+            if (_mottoOpen) DrawMottoEditor();
             DrawToast();
         }
 

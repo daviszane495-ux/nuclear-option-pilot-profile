@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0
+- Pilot ranks: 10 RAF ranks from Pilot Officer to Air Chief Marshal, earned with rank
+  points from your titles and ribbon tiers. Promotions pop up and go in your history.
+- Your Steam avatar replaces the letter in the header.
+- New CUSTOMISE tab: write a motto or pick a preset, choose a banner colour, pick 4
+  showcase stats, and see the rank ladder.
+- Choose which ribbons (up to 8) and medals (up to 14) are on display with SHOW in the
+  MEDALS tab. Nothing chosen = your best are shown automatically.
+- 6 secret titles, hidden until you earn them.
+- Records: unlock history timeline, your last 20 kills (target, weapon, distance) and
+  per-mission records (sorties, wins, best kills).
+- The stat card is now a proper 1200 x 630 card with your avatar, rank, motto,
+  decorations and showcase stats.
+
 ## 1.1.1
 - Fixed the Weapons tab: per-weapon details overlapped instead of showing on one line.
 
