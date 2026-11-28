@@ -4,6 +4,20 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
+**Latest version: [1.1.1](../../releases/latest)**. Download the zip from the release page.
+
+## What's new in 1.1
+- Every title and ribbon can now be earned. The "Tracking coming soon" ones count night
+  flying, carrier landings, altitude, low flying, damage taken, first strikes, nuke kills
+  and missions won.
+- New **Weapons** tab and 5 weapon ribbons.
+- **After-action report** at the end of each sortie.
+- Unlock pop-ups say what the unlock is for.
+- **Download stat card** saves your profile as a PNG.
+- Free Flight counts flight stats only.
+
+See the [changelog](CHANGELOG.md) for everything.
+
 ## Features
 - **PROFILE button** on the main menu, under WORKSHOP, styled like the game's own buttons.
 - **Header:** your Steam avatar and name, your rank and equipped title, your motto, and a
@@ -44,6 +58,10 @@ don't need it.
    into the game folder, so the DLL ends up at
    `Nuclear Option/BepInEx/plugins/PilotProfile/PilotProfile.dll`.
 3. Launch the game. PROFILE appears under WORKSHOP.
+
+**Updating:** extract the new zip over the old one. Your stats are kept and upgraded
+automatically. If you have an old loose `BepInEx/plugins/PilotProfile.dll` from an early
+version, delete it so the game doesn't load two copies.
 
 To uninstall, delete `BepInEx/plugins/PilotProfile`. Your stats are kept.
 
