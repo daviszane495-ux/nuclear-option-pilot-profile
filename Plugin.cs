@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.1.0";
+        public const string Version = "1.1.1";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 

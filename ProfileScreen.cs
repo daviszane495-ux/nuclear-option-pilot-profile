@@ -351,10 +351,10 @@ namespace PilotProfile
             int max = Math.Max(1, ws.Max(w => w.kills));
             foreach (var w in ws)
             {
-                string detail = w.kind == "gun" ? $"{w.kills} kills · {w.hits:N0} hits"
-                    : $"{w.kills} kills · {w.fired} fired · {(w.fired == 0 ? "-" : $"{100f * w.hits / w.fired:0}%")}";
-                if (w.longestKillKm > 0) detail += $" · longest {w.longestKillKm:0.0} km";
-                BarRow(card, w.name, detail, (float)w.kills / max, w.kind == "gun" ? UIKit.Muted : UIKit.Amber, 300);
+                string detail = w.kind == "gun" ? $"{w.kills} kills   ·   {w.hits:N0} hits"
+                    : $"{w.kills} kills   ·   {w.fired} fired   ·   {(w.fired == 0 ? "-" : $"{100f * w.hits / w.fired:0}%")} hit";
+                if (w.longestKillKm > 0) detail += $"   ·   longest {w.longestKillKm:0.0} km";
+                BarRow(card, w.name, detail, (float)w.kills / max, w.kind == "gun" ? UIKit.Muted : UIKit.Amber, 300, 620);
             }
         }
 
@@ -497,13 +497,13 @@ namespace PilotProfile
             UIKit.Size(UIKit.Label(row, value, 16, UIKit.Text, TextAnchor.MiddleRight).gameObject, flexW: 1);
         }
 
-        static void BarRow(Transform parent, string label, string value, float frac, Color color, float labelWidth = 120)
+        static void BarRow(Transform parent, string label, string value, float frac, Color color, float labelWidth = 120, float valueWidth = 70)
         {
             var row = UIKit.Row(parent, 26, 10);
             row.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleLeft;
             UIKit.Size(UIKit.Label(row, label, 16, UIKit.Text).gameObject, labelWidth);
             UIKit.Bar(row, frac, color, 14);
-            UIKit.Size(UIKit.Label(row, value, 16, UIKit.Text, TextAnchor.MiddleRight).gameObject, 70);
+            UIKit.Size(UIKit.Label(row, value, 16, UIKit.Text, TextAnchor.MiddleRight).gameObject, valueWidth);
         }
 
         static string Yield(float kt) => kt >= 1000f ? $"{kt / 1000f:0.00} Mt" : $"{kt:0.##} kt";

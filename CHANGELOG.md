@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Fixed the Weapons tab: per-weapon details overlapped instead of showing on one line.
+
 ## 1.1.0
 - All placeholder unlocks now track: First Strike, Night Owl, Carrier Ace, missions won
   (BDF and PALA ribbons), Untouchable, Fallout, Mutually Assured, Tailhook, Treetop Flyer,
