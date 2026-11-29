@@ -247,6 +247,7 @@ namespace PilotProfile
                 var sh = lbl.gameObject.AddComponent<Shadow>();
                 sh.effectColor = new Color(0, 0, 0, 0.9f);
             }
+            HoverTarget(root);
             return root;
         }
 
@@ -288,7 +289,17 @@ namespace PilotProfile
             AddSprite(disc, "disc", Dim(metalCol * 0.65f + new Color(0, 0, 0, 0.35f)), 0f);
             AddSprite(disc, "disc", Dim(metalCol), 0.08f);
             AddSprite(disc, glyph, Dim(metalCol * 0.55f + new Color(0, 0, 0, 0.45f)), 0.22f);
+            HoverTarget(root);
             return root;
+        }
+
+        /// <summary>An invisible graphic so the whole shape catches the mouse (tooltips).</summary>
+        public static void HoverTarget(RectTransform r)
+        {
+            if (r.GetComponent<Graphic>() != null) return;
+            var g = r.gameObject.AddComponent<Image>();
+            g.color = Color.clear;
+            g.raycastTarget = true;
         }
 
         static void AddSprite(RectTransform parent, string shape, Color c, float inset)

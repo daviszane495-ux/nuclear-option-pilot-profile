@@ -17,6 +17,13 @@ namespace PilotProfile
         public float seconds;
         public float meters;
         public float topSpeed; // m/s
+        // v1.3
+        public int survived;
+        public int masteryShown; // highest mastery level already announced
+
+        public static readonly int[] MasteryXp = { 100, 300, 600, 1000, 1500, 2200, 3000, 4000, 5500, 7500 };
+        [JsonIgnore] public int Xp => kills * 10 + (int)(seconds / 60f) + survived * 15;
+        [JsonIgnore] public int Mastery { get { int l = 0; while (l < MasteryXp.Length && Xp >= MasteryXp[l]) l++; return l; } }
     }
 
     /// <summary>What the player did while flying for one side. Side is "BDF" or "PALA".</summary>
@@ -49,6 +56,23 @@ namespace PilotProfile
         public string mission = "";
         public string result = "";
         public List<string> unlocked = new List<string>();
+        public string deathCause = ""; // v1.3
+    }
+
+    [Serializable]
+    public class DayStat
+    {
+        public string date; // yyyy-MM-dd local
+        public int kills, deaths, sorties;
+        public float seconds, meters;
+    }
+
+    [Serializable]
+    public class ChallengeState
+    {
+        public string id;        // template id
+        public float target, baseline;
+        public bool done;
     }
 
     [Serializable]
@@ -114,7 +138,7 @@ namespace PilotProfile
     [Serializable]
     public class Stats
     {
-        public int version = 4;
+        public int version = 5;
 
         // Combat (kills credited to the local player's current aircraft)
         public int killsAircraft, killsVehicle, killsBuilding, killsShip, killsMissile;
@@ -154,6 +178,47 @@ namespace PilotProfile
         public List<string> showcase = new List<string>();
         public List<string> displayedRibbons = new List<string>();
         public List<string> displayedMedals = new List<string>();
+
+        // v1.3: deeper stats, weekly challenges
+        public List<CountEntry> deathsByCause = new List<CountEntry>();
+        public int killStreak, bestKillStreak, bestMultiKill, sortiesSurvived;
+        public List<DayStat> days = new List<DayStat>();
+        public string challengeWeek = "";
+        public List<ChallengeState> challenges = new List<ChallengeState>();
+        public int challengesDone, cleanWeeks;
+
+        // v1.4: rivals, daily challenge
+        public List<CountEntry> deathsByKiller = new List<CountEntry>();
+        public int revengeKills;
+        public string dailyDate = "", lastDailyDone = "";
+        public ChallengeState daily;
+        public int dailyDone, dailyStreak, bestDailyStreak;
+        public int longKills, multiKills, bigSorties, cleanReturns; // challenge counters
+        public float supersonicSeconds;
+
+        /// <summary>The enemy type that has killed you most (at least 2 times), or "".</summary>
+        [JsonIgnore]
+        public string Nemesis
+        {
+            get
+            {
+                CountEntry best = null;
+                foreach (var e in deathsByKiller) if (e.count >= 2 && (best == null || e.count > best.count)) best = e;
+                return best?.key ?? "";
+            }
+        }
+
+        public DayStat Today()
+        {
+            var d = DateTime.Now.ToString("yyyy-MM-dd");
+            var t = days.Count > 0 ? days[days.Count - 1] : null;
+            if (t == null || t.date != d)
+            {
+                days.Add(t = new DayStat { date = d });
+                if (days.Count > 120) days.RemoveAt(0);
+            }
+            return t;
+        }
 
         // Sorties
         public int bestSortieKills;
@@ -255,17 +320,22 @@ namespace PilotProfile
             currentSortie = null;
             s.endedUtc = DateTime.UtcNow.ToString("o");
             recentSorties.Add(s);
-            if (recentSorties.Count > 10) recentSorties.RemoveAt(0);
+            if (recentSorties.Count > 100) recentSorties.RemoveAt(0);
+            Today().sorties++;
             if (s.freeFlight) return s;
             if (s.kills > bestSortieKills) bestSortieKills = s.kills;
             if (s.died) survivalStreak = 0;
             else
             {
                 survivalStreak++;
+                sortiesSurvived++;
+                Aircraft(s.aircraft ?? "Unknown").survived++;
                 if (survivalStreak > bestSurvivalStreak) bestSurvivalStreak = survivalStreak;
                 if (s.kills >= 5 && !string.IsNullOrEmpty(s.side)) Faction(s.side).cleanSorties5++;
             }
             if (!s.damaged) untouchableKills += s.kills;
+            if (s.kills >= 3) bigSorties++;
+            if (!s.died && !s.damaged && s.seconds > 60f) cleanReturns++;
             return s;
         }
 
@@ -291,11 +361,19 @@ namespace PilotProfile
                 s.displayedRibbons ??= new List<string>();
                 s.displayedMedals ??= new List<string>();
                 s.motto ??= "";
+                s.deathsByCause ??= new List<CountEntry>();
+                s.days ??= new List<DayStat>();
+                s.challenges ??= new List<ChallengeState>();
+                s.challengeWeek ??= "";
+                s.deathsByKiller ??= new List<CountEntry>();
+                s.dailyDate ??= ""; s.lastDailyDone ??= "";
+                foreach (var r in s.recentSorties) r.deathCause ??= "";
                 if (string.IsNullOrEmpty(s.banner)) s.banner = "auto";
                 foreach (var r in s.recentSorties) r.unlocked ??= new List<string>();
                 if (s.currentSortie != null) s.currentSortie.unlocked ??= new List<string>();
                 if (string.IsNullOrEmpty(s.equippedTitle)) s.equippedTitle = "recruit";
-                s.version = 4; // older versions: new fields default to zero/empty; history is seeded by Unlocks
+                if (s.version < 5) foreach (var a in s.aircraft) a.masteryShown = a.Mastery; // no toast flood on upgrade
+                s.version = 5; // older versions: new fields default to zero/empty; history is seeded by Unlocks
                 return s;
             }
             catch (Exception e)

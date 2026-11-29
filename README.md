@@ -4,17 +4,19 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
-**Latest version: [1.2.0](../../releases/latest)**. Download the zip from the release page.
+**Latest version: [1.3.0](../../releases/latest)**. Download the zip from the release page.
 
-## What's new in 1.2
-- **Pilot ranks** from Pilot Officer to Air Chief Marshal, earned with points from your
-  titles and ribbons.
-- Your **Steam avatar** in the header.
-- **Customise** tab: write a motto, pick a banner colour and 4 showcase stats.
-- Choose which **ribbons and medals** are on display.
-- 6 **secret titles** to discover.
-- **Records:** unlock history, your last 20 kills and per-mission records.
-- A new **stat card** layout made for sharing.
+## What's new in 1.3
+- **Challenges:** 3 weekly challenges (easy, normal, hard) that change every Monday, plus
+  a daily challenge with a day streak. 23 challenge types.
+- **Aircraft mastery:** every aircraft levels up to 10. Bronze, silver and gold wings add
+  rank points, and level 10 unlocks an "<Aircraft> Master" title.
+- **Log tab:** kill streaks, best multi-kill, 30-day charts, how you died and your last
+  50 sorties.
+- **Rivals:** your nemesis, your favourite prey and your top killers. Take revenge on your
+  nemesis for the Payback ribbon.
+- Multi-kill pop-ups, 3 new titles and 5 new ribbons.
+- Fixed: spawning on a carrier and stopping no longer counts as a carrier landing.
 
 See the [changelog](CHANGELOG.md) for everything.
 
@@ -25,12 +27,18 @@ See the [changelog](CHANGELOG.md) for everything.
 - **Overview:** kills, deaths, K/D, sorties, flight time, distance, top speed and nukes.
   Also kills by class, your nuclear record, and your last 10 sorties (hover for details).
 - **Aircraft:** a hangar card for every aircraft, with hours, distance, kills, deaths
-  and top speed. Your most-flown aircraft is highlighted; ones you haven't flown are greyed out.
+  and top speed, plus its mastery level and wings. Your most-flown aircraft is highlighted;
+  ones you haven't flown are greyed out.
 - **Weapons:** kills, shots and accuracy for every weapon you use (modded ones too),
   plus your longest kill with each.
 - **Records:** personal bests, a service record (carrier landings, night flying, low
   flying, missions won), service by faction, and the units you've destroyed most.
-- **Medals:** 57 titles (6 secret) and 51 five-tier ribbons, each with a progress bar.
+- **Log:** kill streak and best streak, best multi-kill, 30-day charts of kills and
+  flight time, how you died, rivals (nemesis, favourite prey, top killers) and your last
+  50 sorties.
+- **Challenges:** a daily challenge and 3 weekly challenges, plus mastery for every
+  aircraft (10 levels; wings at 3, 6 and 10; an equippable title at 10).
+- **Medals:** 60 titles (6 secret) and 56 five-tier ribbons, each with a progress bar.
   - Faction ribbons count only what you do while flying for that side
     (BDF in blue, PALA in red).
   - Equip any title you've unlocked.
@@ -88,6 +96,8 @@ A daily copy is kept in `PilotProfile/backups/` (last 7 days), and stat cards go
 - Kills from a weapon fired before you respawned in a new aircraft aren't counted.
 - Faction stats started in v0.2, so earlier play has no faction split.
 - Weapon stats, night flying, altitude and the other v1.1 stats start counting from v1.1.
+- Streaks, causes of death, rivals, daily charts and the challenge counters start
+  counting from v1.3. Mastery uses your existing kills and flight time.
 - Weapon hits and damage taken are most reliable in single player or when you host;
   as a multiplayer client some hits may not be seen.
 - A kill is credited to the last of your weapons that hit the target; kills the game

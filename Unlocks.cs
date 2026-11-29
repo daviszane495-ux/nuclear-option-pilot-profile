@@ -43,10 +43,10 @@ namespace PilotProfile
         static readonly HashSet<string> GoldTitles = new HashSet<string> {
             "warlord", "sky_legend", "scorched_earth", "panzer_plague", "wild_weasel", "admirals_bane", "fleet_breaker",
             "urban_planner", "ghost_hunter", "iron_curtain", "apocalypse_squadron", "doomsday", "armageddon", "mach_master",
-            "to_the_moon", "old_guard", "immortal", "boscali_legend", "primevan_legend", "soldier_of_fortune" };
+            "to_the_moon", "old_guard", "immortal", "boscali_legend", "primevan_legend", "soldier_of_fortune", "master_aviator" };
         static readonly HashSet<string> SilverTitles = new HashSet<string> {
             "veteran", "ace_of_aces", "armour_annihilator", "giant_slayer", "one_man_army", "destroyer_of_worlds",
-            "speed_demon", "around_the_world", "cockpit_resident", "survivor", "boscali_hero", "primevan_vanguard", "mercenary" };
+            "speed_demon", "around_the_world", "cockpit_resident", "survivor", "boscali_hero", "primevan_vanguard", "mercenary", "type_rated", "clean_sweep" };
 
         /// <summary>1 bronze, 2 silver, 3 gold: the rung on that title's ladder.</summary>
         public static int MedalMetal(UnlockDef d) => d.Category == "Secret" || GoldTitles.Contains(d.Id) ? 3 : SilverTitles.Contains(d.Id) ? 2 : 1;
@@ -71,7 +71,27 @@ namespace PilotProfile
                 else if (d.Category == "Secret") p += 5;
                 else p += MedalMetal(d) == 3 ? 6 : MedalMetal(d) == 2 ? 3 : 1;
             }
+            foreach (var a in s.aircraft) p += MasteryPoints(a.Mastery);
             return p;
+        }
+
+        /// <summary>Mastery rewards: badge metal per level band and rank points.</summary>
+        public static int MasteryPoints(int lvl) => (lvl >= 3 ? 1 : 0) + (lvl >= 6 ? 2 : 0) + (lvl >= 10 ? 4 : 0);
+        public static string MasteryBadge(int lvl) => lvl >= 10 ? "Gold wings" : lvl >= 6 ? "Silver wings" : lvl >= 3 ? "Bronze wings" : "";
+        public static Color MasteryColor(int lvl) => lvl >= 10 ? UIKit.GoldMetal : lvl >= 6 ? UIKit.Silver : lvl >= 3 ? UIKit.Bronze : Grey;
+
+        public const string MasteryTitlePrefix = "mastery:";
+
+        /// <summary>The equipped title's display name. Mastery titles ("mastery:{aircraft}") need level 10 in that aircraft.</summary>
+        public static string TitleName(Stats s)
+        {
+            if (s.equippedTitle != null && s.equippedTitle.StartsWith(MasteryTitlePrefix))
+            {
+                string ac = s.equippedTitle.Substring(MasteryTitlePrefix.Length);
+                var a = s.aircraft.Find(x => x.name == ac);
+                if (a != null && a.Mastery >= 10) return $"{ac} Master";
+            }
+            return (Get(s.equippedTitle) ?? Get("recruit")).Name;
         }
 
         public static int RankIndex(Stats s)
@@ -253,6 +273,18 @@ namespace PilotProfile
                 s => { float m = 0; foreach (var a in s.aircraft) m = Math.Max(m, a.seconds); return m / 3600f; }, Tr(25, 100, 250, 500, 1000), "h");
             R("Career", "dual_service", "Dual Service", "Earn any BDF and any PALA ribbon", new[] { BdfBlue, White, PalaRed },
                 s => HasAny(s, "bdf_") && HasAny(s, "pala_") ? 1 : 0, Tr(1));
+
+            // ---------------- v1.3: challenges and mastery ----------------
+            int MaxMastery(Stats s) { int m = 0; foreach (var a in s.aircraft) m = Math.Max(m, a.Mastery); return m; }
+            T("Career", "clean_sweep", "Clean Sweep", "Finish all 3 weekly challenges in one week", 1, s => s.cleanWeeks);
+            T("Career", "type_rated", "Type Rated", "Reach mastery level 5 in any aircraft", 5, s => MaxMastery(s));
+            T("Career", "master_aviator", "Master Aviator", "Reach mastery level 10 in any aircraft", 10, s => MaxMastery(s));
+            R("Career", "weekly_warrior", "Weekly Warrior", "Weekly challenges completed", new[] { Gold, Navy, Gold, Navy, Gold }, s => s.challengesDone, Tr(1, 5, 15, 30, 60));
+            R("Career", "hangar_master", "Hangar Master", "Aircraft at mastery level 5+", new[] { Teal, Gold, White, Gold, Teal },
+                s => { int n = 0; foreach (var a in s.aircraft) if (a.Mastery >= 5) n++; return n; }, Tr(1, 3, 5, 7, 9));
+            R("Career", "daily_grind", "Daily Grind", "Daily challenges completed", new[] { Sky, Gold, Sky }, s => s.dailyDone, Tr(1, 7, 30, 100, 250));
+            R("Career", "habit_forming", "Habit Forming", "Daily challenges in a row (days)", new[] { Gold, Sky, White, Sky, Gold }, s => s.bestDailyStreak, Tr(3, 7, 14, 30, 60));
+            R("Combat", "payback", "Payback", "Kills of your nemesis aircraft type", new[] { PalaRed, Black, Gold, Black, PalaRed }, s => s.revengeKills, Tr(1, 10, 25, 50, 100));
             return l;
         }
 
@@ -264,6 +296,16 @@ namespace PilotProfile
             var news = new List<string>();
             if (s.history.Count == 0) SeedHistory(s);
             int rankBefore = RankIndex(s);
+            news.AddRange(Challenges.Update(s));
+            foreach (var a in s.aircraft)
+            {
+                int lvl = a.Mastery;
+                if (lvl <= a.masteryShown) continue;
+                a.masteryShown = lvl;
+                string reward = lvl == 10 ? "Gold wings and the title " + a.name + " Master" : lvl == 6 ? "Silver wings" : lvl == 3 ? "Bronze wings" : "";
+                news.Add($"{a.name} mastery level {lvl}\n{(reward == "" ? $"{a.Xp:N0} XP" : "Reward: " + reward)}");
+                s.AddHistory($"{a.name} mastery {lvl}");
+            }
             foreach (var d in All)
             {
                 if (!d.Tracked) continue;

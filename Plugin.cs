@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.2.0";
+        public const string Version = "1.3.0";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -132,6 +132,11 @@ namespace PilotProfile
                 }
             }
 
+            if (_multi >= 2 && Time.time - _lastKill >= 8f)
+            {
+                Toast(_multi switch { 2 => "Double kill", 3 => "Triple kill", 4 => "Quad kill", _ => $"{_multi}x multi-kill" });
+                _multi = 0;
+            }
             _evalTimer += Time.unscaledDeltaTime;
             if (_evalTimer >= 3f) Evaluate();
 
@@ -145,6 +150,8 @@ namespace PilotProfile
             _haveLocal = true;
             _localId = aircraft.persistentID;
             _wasLanded = true;
+            _airborne = 0f; _airborneMaxAgl = 0f;
+            _revengeToasted = false;
             _downed = false;
             var def = aircraft.definition;
             // Modded aircraft may lack a display name; fall back to the type key, then the object name.
@@ -197,6 +204,9 @@ namespace PilotProfile
             {
                 Stats.flightSeconds += dt;
                 Stats.metersFlown += speed * dt;
+                var day = Stats.Today();
+                day.seconds += dt;
+                day.meters += speed * dt;
                 a.seconds += dt;
                 a.meters += speed * dt;
                 if (Stats.currentSortie != null) Stats.currentSortie.seconds += dt;
@@ -208,23 +218,29 @@ namespace PilotProfile
             bool landed = aircraft.IsLanded();
             if (!landed)
             {
+                _airborne += dt;
+                if (aircraft.radarAlt > _airborneMaxAgl) _airborneMaxAgl = aircraft.radarAlt;
                 if (cs != null) cs.meters += speed * dt;
                 if (IsNight()) Stats.nightSeconds += dt;
                 if (aircraft.radarAlt < 30f && speed > 40f) Stats.lowSeconds += dt;
                 float alt = aircraft.transform.position.GlobalY();
                 if (alt > Stats.maxAltitude && alt < 60000f) Stats.maxAltitude = alt;
             }
-            else if (!_wasLanded && OnShip(aircraft))
+            else if (!_wasLanded && _airborne >= 20f && _airborneMaxAgl >= 60f && OnShip(aircraft))
             {
+                // A real trap needs a real flight first: spawning on deck, a taxi bump or a
+                // landing-gear bounce flips IsLanded briefly without any flying.
                 Stats.carrierLandings++;
                 if (IsNight()) Stats.secretNightDeck++;
                 Toast("Carrier landing");
             }
+            if (landed) { _airborne = 0f; _airborneMaxAgl = 0f; }
             _wasLanded = landed;
             _lastPos = aircraft.transform.position;
             _lastSpeed = speed;
             _lastAgl = aircraft.radarAlt;
             if (speed > a.topSpeed) a.topSpeed = speed;
+            if (!landed && speed / MetresPerSecondAtMach1 >= 1.2f) Stats.supersonicSeconds += dt;
             if (speed > Stats.topSpeed)
             {
                 Stats.topSpeed = speed;
@@ -245,7 +261,17 @@ namespace PilotProfile
                 if (Stats.currentSortie != null) Stats.currentSortie.died = true;
                 bool byEnemy = !killer.Equals(killed) && UnitRegistry.TryGetPersistentUnit(killer, out _);
                 if (byEnemy) Stats.deathsShotDown++; else Stats.deathsOther++;
-                if (Time.time - _lastOurNuke < 15f) Stats.secretOwnGoal++;
+                bool ownNuke = Time.time - _lastOurNuke < 15f;
+                if (ownNuke) Stats.secretOwnGoal++;
+                string cause = ownNuke ? "Own nuke" : DeathCause(killer, killed);
+                Stats.Count(Stats.deathsByCause, cause);
+                if (!killer.Equals(killed) && UnitRegistry.TryGetPersistentUnit(killer, out var kpu) && kpu?.definition != null
+                    && !string.IsNullOrEmpty(kpu.definition.unitName))
+                    Stats.Count(Stats.deathsByKiller, kpu.definition.unitName);
+                if (Stats.currentSortie != null) Stats.currentSortie.deathCause = cause;
+                Stats.Today().deaths++;
+                Stats.killStreak = 0;
+                _lastKill = -999f; // dying ends the chain: Update announces it now
                 SaveNow();
                 return;
             }
@@ -269,7 +295,15 @@ namespace PilotProfile
             }
             Stats.Aircraft(_localName).kills++;
             if (Stats.currentSortie != null) Stats.currentSortie.kills++;
+            Stats.Today().kills++;
+            if (++Stats.killStreak > Stats.bestKillStreak) Stats.bestKillStreak = Stats.killStreak;
+            _multi = Time.time - _lastKill < 8f ? _multi + 1 : 1;
+            _lastKill = Time.time;
+            if (_multi > Stats.bestMultiKill) Stats.bestMultiKill = _multi;
+            if (_multi == 2) Stats.multiKills++;
+            // The multi-kill toast waits for the chain to end (see Update), so a 7x shows once.
             var (wName, km) = CreditWeapon(killed, victim);
+            if (km >= 20f) Stats.longKills++;
             if (IsNight()) Stats.killsNight++;
             if (_downed) Stats.secretDeadMan++;
             else
@@ -295,10 +329,34 @@ namespace PilotProfile
             if (def != null)
             {
                 Stats.RecordName(def.jsonKey, def.unitName);
+                if (def.unitName == Stats.Nemesis && def.unitName != "")
+                {
+                    Stats.revengeKills++;
+                    if (!_revengeToasted) Toast($"Revenge!\nYou got your nemesis: {def.unitName}");
+                    _revengeToasted = true;
+                }
                 Stats.Count(Stats.killsByUnit, def.unitName);
                 Classify(victim, def, type, f);
             }
             Evaluate();
+        }
+
+        /// <summary>What killed us, from the killer unit's class. No killer (or ourselves) = crash.</summary>
+        private static string DeathCause(PersistentID killer, PersistentID killed)
+        {
+            if (killer.Equals(killed) || !UnitRegistry.TryGetPersistentUnit(killer, out var pu) || pu == null) return "Crash / other";
+            try
+            {
+                var u = pu.unit;
+                if (u is Aircraft) return "Enemy aircraft";
+                if (u is Ship) return "Ship";
+                var def = pu.definition;
+                string key = def?.jsonKey ?? "", name = def?.unitName ?? "";
+                bool Has(string x) => key.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (Has("SAM") || Has("SPAAG") || Has("_AA") || Has("AAA")) return "Air defence";
+            }
+            catch { /* unit gone */ }
+            return "Ground fire";
         }
 
         private void Classify(PersistentUnit victim, UnitDefinition def, KillType type, FactionStats f)
@@ -376,7 +434,11 @@ namespace PilotProfile
 
         private float _offTimer, _lastSpeed, _lastAgl = 999f, _lastAirKill = -999f;
         private bool _downed;
+        private int _multi;
+        private bool _revengeToasted;
+        private float _lastKill = -999f;
         private bool _wasLanded;
+        private float _airborne, _airborneMaxAgl; // since last touchdown
         private Vector3 _lastPos;
         private string _matchMission;
         private bool _wasOngoing, _nukeSeenThisMatch, _ourNukeThisMatch, _enemyNukeThisMatch, _mutualCounted;
@@ -666,8 +728,7 @@ namespace PilotProfile
         {
             var s = Stats;
             _scroll = GUILayout.BeginScrollView(_scroll);
-            var title = Unlocks.Get(s.equippedTitle);
-            if (title != null) GUILayout.Label($"<b>{title.Name}</b>");
+            GUILayout.Label($"<b>{Unlocks.TitleName(s)}</b>");
             Header("Combat");
             Row("Kills", $"{s.TotalKills}  (air {s.killsAircraft}, ground {s.killsVehicle}, " +
                          $"ships {s.killsShip}, buildings {s.killsBuilding})");

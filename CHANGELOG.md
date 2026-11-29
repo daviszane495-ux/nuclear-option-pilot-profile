@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0
+- Fixed: spawning on a carrier and stopping counted as a carrier landing. You now need a
+  real flight first (20 s airborne, above 60 m).
+- New LOG tab: kill streak and best streak, best multi-kill, 30-day charts of kills and
+  flight time per day, how you died (enemy aircraft, air defence, ship, ground fire,
+  crash, own nuke) and a log of your last 50 sorties.
+- Rivals (LOG tab): your nemesis (the enemy type that has killed you most), your favourite
+  prey and your top 5 killers. Killing your nemesis type pops a Revenge toast.
+- New CHALLENGES tab:
+  - 3 weekly challenges (easy, normal, hard) that change every Monday
+  - 1 daily challenge that resets at midnight, with a day streak; it never repeats one of
+    this week's types or yesterday's
+  - 23 challenge types, from tanks and helicopters to 20 km kills, double kills, clean
+    sorties and supersonic flying
+- Aircraft mastery: each aircraft earns XP from kills, time flown and sorties survived,
+  up to level 10. It's shown on the aircraft cards and in CHALLENGES.
+  - Rewards: bronze wings at level 3, silver at 6 and gold at 10, worth 1, 3 and 7 rank
+    points.
+  - Level 10 unlocks an equippable "<Aircraft> Master" title (CHALLENGES tab).
+- Double, triple and quad kill toasts.
+- New unlocks:
+  - titles: Clean Sweep, Type Rated, Master Aviator
+  - ribbons: Weekly Warrior, Hangar Master, Daily Grind, Habit Forming, Payback
+- Save format v5; older saves upgrade automatically.
+
 ## 1.2.0
 - Pilot ranks: 10 RAF ranks from Pilot Officer to Air Chief Marshal, earned with rank
   points from your titles and ribbon tiers. Promotions pop up and go in your history.
