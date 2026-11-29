@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.0
+- Flight map: each sortie's path is drawn over the terrain with kills, damage taken and where
+  you were lost. Open it with MAP in the LOG tab's sortie log. The last 10 sorties are kept.
+  The terrain picture for each map is saved the first time you fly on it.
+- Personal record pop-ups: one pop-up at the end of a sortie listing the records you beat,
+  also shown in the after-action report.
+- Career timeline (RECORDS tab): unlocks, promotions and new milestones (first kill,
+  1,000 kills, first nuke, 100 hours and more), grouped by month.
+- Monthly events (CHALLENGES tab): a themed set of 5 harder challenges each month. Finish
+  them all for that month's badge. New Event Veteran ribbon.
+- Prestige: at Air Chief Marshal, reset your rank for a prestige star. Your stats, titles and
+  ribbons are kept. Challenges, mastery and event badges now also give rank points.
+- Medal sets: 6 groups of medals and ribbons (MEDALS tab). Each completed set unlocks its own
+  banner colour.
+- Missions (RECORDS tab) now show win rate, kills and deaths.
+- Aircraft cards show your top weapon in that aircraft; hover a card for the top 5.
+- "This session" summary on OVERVIEW and in the F8 window.
+- Settings in the CUSTOMISE tab: turn each kind of pop-up, the after-action report and the
+  flight map on or off, move pop-ups to the bottom, and set night hours.
+- Stat card shows your best aircraft and mastery. New "Copy summary" button copies a short
+  text summary for Discord.
+- Save format v6. The sortie history is capped at 50 to keep the stats file small.
+
 ## 1.3.0
 - Fixed: spawning on a carrier and stopping counted as a carrier landing. You now need a
   real flight first (20 s airborne, above 60 m).

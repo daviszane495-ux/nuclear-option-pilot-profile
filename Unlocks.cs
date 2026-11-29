@@ -72,6 +72,7 @@ namespace PilotProfile
                 else p += MedalMetal(d) == 3 ? 6 : MedalMetal(d) == 2 ? 3 : 1;
             }
             foreach (var a in s.aircraft) p += MasteryPoints(a.Mastery);
+            p += 2 * s.challengesDone + s.dailyDone + 10 * s.eventBadges.Count; // keeps rank growing after prestige
             return p;
         }
 
@@ -94,9 +95,25 @@ namespace PilotProfile
             return (Get(s.equippedTitle) ?? Get("recruit")).Name;
         }
 
+        /// <summary>Points toward the current rank ladder (career points minus what was spent on prestige).</summary>
+        public static int RankPoints(Stats s) => Math.Max(0, Points(s) - s.prestigeBase);
+
+        /// <summary>Rank name with the prestige star, e.g. "★2 Squadron Leader".</summary>
+        public static string RankLabel(Stats s) => (s.prestige > 0 ? $"★{s.prestige} " : "") + Ranks[RankIndex(s)].name;
+
+        public static bool CanPrestige(Stats s) => RankIndex(s) == Ranks.Length - 1;
+
+        public static void Prestige(Stats s)
+        {
+            if (!CanPrestige(s)) return;
+            s.prestige++;
+            s.prestigeBase = Points(s);
+            s.AddHistory($"Prestige {s.prestige}: back to {Ranks[0].name}");
+        }
+
         public static int RankIndex(Stats s)
         {
-            int p = Points(s), i = 0;
+            int p = RankPoints(s), i = 0;
             while (i + 1 < Ranks.Length && p >= Ranks[i + 1].points) i++;
             return i;
         }
@@ -284,6 +301,7 @@ namespace PilotProfile
                 s => { int n = 0; foreach (var a in s.aircraft) if (a.Mastery >= 5) n++; return n; }, Tr(1, 3, 5, 7, 9));
             R("Career", "daily_grind", "Daily Grind", "Daily challenges completed", new[] { Sky, Gold, Sky }, s => s.dailyDone, Tr(1, 7, 30, 100, 250));
             R("Career", "habit_forming", "Habit Forming", "Daily challenges in a row (days)", new[] { Gold, Sky, White, Sky, Gold }, s => s.bestDailyStreak, Tr(3, 7, 14, 30, 60));
+            R("Career", "event_veteran", "Event Veteran", "Monthly events completed", new[] { Gold, PalaRed, Navy, PalaRed, Gold }, s => s.eventBadges.Count, Tr(1, 3, 6, 12, 24));
             R("Combat", "payback", "Payback", "Kills of your nemesis aircraft type", new[] { PalaRed, Black, Gold, Black, PalaRed }, s => s.revengeKills, Tr(1, 10, 25, 50, 100));
             return l;
         }
@@ -297,6 +315,7 @@ namespace PilotProfile
             if (s.history.Count == 0) SeedHistory(s);
             int rankBefore = RankIndex(s);
             news.AddRange(Challenges.Update(s));
+            news.AddRange(Events.Update(s));
             foreach (var a in s.aircraft)
             {
                 int lvl = a.Mastery;
@@ -321,10 +340,11 @@ namespace PilotProfile
                     : $"Ribbon earned: {d.Name} {Roman(tier)}\n{d.Description}: {Fmt(d.Tiers[tier - 1])}{(d.Unit == "" ? "" : " " + d.Unit)}");
                 s.AddHistory(d.Kind == UnlockKind.Title ? $"Title: {d.Name}" : $"Ribbon: {d.Name} {Roman(tier)}");
             }
+            Milestones.Update(s);
             int rankAfter = RankIndex(s);
             if (rankAfter > rankBefore)
             {
-                news.Add($"Promoted to {Ranks[rankAfter].name}\n{Points(s)} rank points");
+                news.Add($"Promoted to {Ranks[rankAfter].name}\n{RankPoints(s)} rank points");
                 s.AddHistory($"Promoted to {Ranks[rankAfter].name}");
             }
             return news;

@@ -96,6 +96,12 @@ namespace PilotProfile
             ("grey", "Grey", new Color(0.32f, 0.32f, 0.33f)),
         };
 
+        /// <summary>Reward banners, one per medal set (locked until the set is complete).</summary>
+        public static System.Collections.Generic.IEnumerable<(string key, string label, Color color)> Sets()
+        {
+            foreach (var m in MedalSets.All) yield return (m.key, m.name, m.banner);
+        }
+
         /// <summary>Banner colour; "auto" follows the side you've flown most hours for.</summary>
         public static Color For(Stats s)
         {
@@ -103,6 +109,7 @@ namespace PilotProfile
             if (key == "auto")
                 key = s.Peek("BDF").flightSeconds >= s.Peek("PALA").flightSeconds ? "bdf" : "pala";
             foreach (var b in All) if (b.key == key) return b.color;
+            foreach (var b in Sets()) if (b.key == key) return b.color;
             return All[1].color;
         }
     }

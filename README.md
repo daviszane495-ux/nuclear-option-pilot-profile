@@ -4,19 +4,17 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
-**Latest version: [1.3.0](../../releases/latest)**. Download the zip from the release page.
+**Latest version: [1.4.0](../../releases/latest)**. Download the zip from the release page.
 
-## What's new in 1.3
-- **Challenges:** 3 weekly challenges (easy, normal, hard) that change every Monday, plus
-  a daily challenge with a day streak. 23 challenge types.
-- **Aircraft mastery:** every aircraft levels up to 10. Bronze, silver and gold wings add
-  rank points, and level 10 unlocks an "<Aircraft> Master" title.
-- **Log tab:** kill streaks, best multi-kill, 30-day charts, how you died and your last
-  50 sorties.
-- **Rivals:** your nemesis, your favourite prey and your top killers. Take revenge on your
-  nemesis for the Payback ribbon.
-- Multi-kill pop-ups, 3 new titles and 5 new ribbons.
-- Fixed: spawning on a carrier and stopping no longer counts as a carrier landing.
+## What's new in 1.4
+- **Flight map:** see each sortie's path over the terrain, with your kills, damage taken and
+  where you were lost.
+- **Personal record pop-ups** when you beat a best, and a **career timeline** of your
+  milestones.
+- **Monthly events:** a themed set of 5 harder challenges each month, with a badge.
+- **Prestige** at Air Chief Marshal, and **medal sets** that unlock new banner colours.
+- Mission win rates, your top weapon per aircraft, and a "this session" summary.
+- **Settings** in the CUSTOMISE tab, and a **Copy summary** button for Discord.
 
 See the [changelog](CHANGELOG.md) for everything.
 
@@ -52,6 +50,13 @@ See the [changelog](CHANGELOG.md) for everything.
 - **Secret titles:** 6 hidden titles to discover.
 - **Records:** unlock history, your last 20 kills, and per-mission records.
 - **Stat card:** one click saves a 1200 x 630 profile card as a PNG to share.
+- **Flight map:** MAP in the LOG tab draws a sortie's path over the terrain, with kills,
+  damage and where you were lost (last 10 sorties).
+- **Career timeline, monthly events, prestige and medal sets:** milestones by month, a
+  themed event each month, a prestige star after Air Chief Marshal, and banner colours for
+  completing medal sets.
+- **Settings** in CUSTOMISE: turn pop-ups, the after-action report and the flight map on or
+  off, move pop-ups, and set night hours.
 - **Free Flight** counts flight stats only. Kills, deaths, nukes, weapons and wins there
   don't count, so combat titles and ribbons are earned in real missions.
 
@@ -84,13 +89,19 @@ To uninstall, delete `BepInEx/plugins/PilotProfile`. Your stats are kept.
 | `CountFreeFlightCombat` | false | Also count combat in Free Flight |
 | `AfterActionReport` | true | Sortie summary window when a sortie ends |
 | `NightStartsHour` / `NightEndsHour` | 19.5 / 6 | Mission time of day that counts as night |
+| `RecordPopups` | true | Pop-up when you beat a personal record |
+| `MultiKillPopups` | true | Double / triple kill pop-ups |
+| `FlightMap` | true | Record flight paths for the map |
+| `PopupsAtBottom` | false | Show pop-ups near the bottom of the screen |
+
+All of these can also be changed in the CUSTOMISE tab.
 
 ## Your data
 Stats are saved in `BepInEx/config/PilotProfile/stats.json` every 60 s, after kills,
 deaths and nukes, and when you quit. Back the file up to keep your career. If it's ever
 damaged, it is copied to `stats.json.corrupt-<time>` and a fresh one is started.
-A daily copy is kept in `PilotProfile/backups/` (last 7 days), and stat cards go to
-`PilotProfile/cards/`.
+A daily copy is kept in `PilotProfile/backups/` (last 7 days), stat cards go to
+`PilotProfile/cards/`, and map pictures for the flight map go to `PilotProfile/maps/`.
 
 ## Known limits
 - Kills from a weapon fired before you respawned in a new aircraft aren't counted.

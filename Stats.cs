@@ -20,6 +20,7 @@ namespace PilotProfile
         // v1.3
         public int survived;
         public int masteryShown; // highest mastery level already announced
+        public List<CountEntry> weaponKills = new List<CountEntry>(); // v1.4
 
         public static readonly int[] MasteryXp = { 100, 300, 600, 1000, 1500, 2200, 3000, 4000, 5500, 7500 };
         [JsonIgnore] public int Xp => kills * 10 + (int)(seconds / 60f) + survived * 15;
@@ -57,6 +58,10 @@ namespace PilotProfile
         public string result = "";
         public List<string> unlocked = new List<string>();
         public string deathCause = ""; // v1.3
+        // v1.4: flight map (base64 int16: x,z pairs / type,x,z triples, 100 m units) and records beaten
+        public string path = "", marks = "";
+        public string map = ""; // MapCache key
+        public List<string> records = new List<string>();
     }
 
     [Serializable]
@@ -94,6 +99,7 @@ namespace PilotProfile
     {
         public string mission;
         public int plays, wins, bestKills;
+        public int kills, deaths; // v1.4
         public string lastResult = "", lastUtc = "";
     }
 
@@ -138,7 +144,7 @@ namespace PilotProfile
     [Serializable]
     public class Stats
     {
-        public int version = 5;
+        public int version = 6;
 
         // Combat (kills credited to the local player's current aircraft)
         public int killsAircraft, killsVehicle, killsBuilding, killsShip, killsMissile;
@@ -194,6 +200,15 @@ namespace PilotProfile
         public ChallengeState daily;
         public int dailyDone, dailyStreak, bestDailyStreak;
         public int longKills, multiKills, bigSorties, cleanReturns; // challenge counters
+
+        // v1.4: timeline, monthly events, prestige
+        public List<string> milestones = new List<string>();
+        public bool milestonesSeeded;
+        public string eventMonth = "";
+        public List<ChallengeState> eventChallenges = new List<ChallengeState>();
+        public List<string> eventBadges = new List<string>(); // "yyyy-MM|Theme"
+        public int prestige, prestigeBase;
+        public List<MapEntry> maps = new List<MapEntry>(); // known maps: size for the flight map background
         public float supersonicSeconds;
 
         /// <summary>The enemy type that has killed you most (at least 2 times), or "".</summary>
@@ -320,7 +335,14 @@ namespace PilotProfile
             currentSortie = null;
             s.endedUtc = DateTime.UtcNow.ToString("o");
             recentSorties.Add(s);
-            if (recentSorties.Count > 100) recentSorties.RemoveAt(0);
+            if (recentSorties.Count > 50) recentSorties.RemoveAt(0);
+            // Only the newest 10 sorties keep a flight map (size).
+            for (int i = 0, kept = 0; i < recentSorties.Count; i++)
+            {
+                var r = recentSorties[recentSorties.Count - 1 - i];
+                if (string.IsNullOrEmpty(r.path)) continue;
+                if (++kept > 10) { r.path = ""; r.marks = ""; }
+            }
             Today().sorties++;
             if (s.freeFlight) return s;
             if (s.kills > bestSortieKills) bestSortieKills = s.kills;
@@ -366,6 +388,16 @@ namespace PilotProfile
                 s.challenges ??= new List<ChallengeState>();
                 s.challengeWeek ??= "";
                 s.deathsByKiller ??= new List<CountEntry>();
+                s.milestones ??= new List<string>();
+                s.maps ??= new List<MapEntry>();
+                foreach (var r in s.recentSorties) r.map ??= "";
+                s.eventChallenges ??= new List<ChallengeState>();
+                s.eventBadges ??= new List<string>();
+                s.eventMonth ??= "";
+                foreach (var a in s.aircraft) a.weaponKills ??= new List<CountEntry>();
+                foreach (var r in s.recentSorties) { r.path ??= ""; r.marks ??= ""; r.records ??= new List<string>(); }
+                if (s.currentSortie != null) { s.currentSortie.path ??= ""; s.currentSortie.marks ??= ""; s.currentSortie.records ??= new List<string>(); }
+                while (s.recentSorties.Count > 50) s.recentSorties.RemoveAt(0);
                 s.dailyDate ??= ""; s.lastDailyDone ??= "";
                 foreach (var r in s.recentSorties) r.deathCause ??= "";
                 if (string.IsNullOrEmpty(s.banner)) s.banner = "auto";
@@ -373,7 +405,7 @@ namespace PilotProfile
                 if (s.currentSortie != null) s.currentSortie.unlocked ??= new List<string>();
                 if (string.IsNullOrEmpty(s.equippedTitle)) s.equippedTitle = "recruit";
                 if (s.version < 5) foreach (var a in s.aircraft) a.masteryShown = a.Mastery; // no toast flood on upgrade
-                s.version = 5; // older versions: new fields default to zero/empty; history is seeded by Unlocks
+                s.version = 6; // older versions: new fields default to zero/empty; history is seeded by Unlocks
                 return s;
             }
             catch (Exception e)

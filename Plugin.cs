@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.3.0";
+        public const string Version = "1.4.0";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -28,7 +28,7 @@ namespace PilotProfile
         private string _path;
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private ConfigEntry<float> _nukeThresholdKt;
-        private ConfigEntry<bool> _showToasts, _showReport, _countFreeFlight;
+        internal ConfigEntry<bool> ShowToasts, ShowReport, CountFreeFlight, RecordPopups, MultiKillPopups, FlightMap, ToastsAtBottom;
         internal ConfigEntry<float> NightStart, NightEnd;
 
         // The local aircraft is cached so a kill message that arrives after it was
@@ -58,15 +58,20 @@ namespace PilotProfile
             _nukeThresholdKt = Config.Bind("General", "NukeThresholdKilotons", 0.1f,
                 "Explosions at or above this yield (kilotons) count as nuclear.");
 
-            _showToasts = Config.Bind("General", "UnlockToasts", true, "Show a pop-up when you earn a title, ribbon or tier.");
-            _countFreeFlight = Config.Bind("General", "CountFreeFlightCombat", false,
+            ShowToasts = Config.Bind("General", "UnlockToasts", true, "Show a pop-up when you earn a title, ribbon or tier.");
+            CountFreeFlight = Config.Bind("General", "CountFreeFlightCombat", false,
                 "Count combat (kills, deaths, nukes, weapons, wins) in Free Flight. Flight stats always count.");
-            _showReport = Config.Bind("General", "AfterActionReport", true, "Show a sortie summary when a sortie ends.");
+            ShowReport = Config.Bind("General", "AfterActionReport", true, "Show a sortie summary when a sortie ends.");
+            RecordPopups = Config.Bind("General", "RecordPopups", true, "Pop-up at the end of a sortie when you beat a personal record.");
+            MultiKillPopups = Config.Bind("General", "MultiKillPopups", true, "Pop-up for double, triple and bigger multi-kills.");
+            FlightMap = Config.Bind("General", "FlightMap", true, "Record your flight path for the map in PROFILE > LOG (last 10 sorties are kept).");
+            ToastsAtBottom = Config.Bind("General", "PopupsAtBottom", false, "Show pop-ups near the bottom of the screen instead of the top.");
             NightStart = Config.Bind("Night", "NightStartsHour", 19.5f, "Mission time of day (hours) after which it counts as night.");
             NightEnd = Config.Bind("Night", "NightEndsHour", 6f, "Mission time of day (hours) before which it counts as night.");
 
             _path = Path.Combine(Paths.ConfigPath, "PilotProfile", "stats.json");
             Stats = Stats.Load(_path, Logger.LogWarning);
+            Session = new SessionStart(Stats);
             // A sortie left open by a crash or quit is closed now, so it isn't lost.
             Stats.EndSortie();
             // Credit past totals silently: no toast flood on first load of v0.2.
@@ -134,7 +139,7 @@ namespace PilotProfile
 
             if (_multi >= 2 && Time.time - _lastKill >= 8f)
             {
-                Toast(_multi switch { 2 => "Double kill", 3 => "Triple kill", 4 => "Quad kill", _ => $"{_multi}x multi-kill" });
+                if (MultiKillPopups.Value) ShowMessage(_multi switch { 2 => "Double kill", 3 => "Triple kill", 4 => "Quad kill", _ => $"{_multi}x multi-kill" });
                 _multi = 0;
             }
             _evalTimer += Time.unscaledDeltaTime;
@@ -152,6 +157,11 @@ namespace PilotProfile
             _wasLanded = true;
             _airborne = 0f; _airborneMaxAgl = 0f;
             _revengeToasted = false;
+            _recSnap = Records.Snapshot(Stats);
+            _trail.Clear(); _marks.Clear(); _pathTimer = 99f; _pathInterval = 5f;
+            _mapKey = null;
+            try { if (FlightMap.Value) _mapKey = MapCache.Current(Stats)?.key; }
+            catch (Exception e) { Logger.LogWarning($"Map picture: {e.Message}"); } _lastDamageMark = -999f;
             _downed = false;
             var def = aircraft.definition;
             // Modded aircraft may lack a display name; fall back to the type key, then the object name.
@@ -235,6 +245,23 @@ namespace PilotProfile
                 Toast("Carrier landing");
             }
             if (landed) { _airborne = 0f; _airborneMaxAgl = 0f; }
+            _pathTimer += dt;
+            if (FlightMap.Value && _pathTimer >= _pathInterval)
+            {
+                if (_trail.Count >= 1200)
+                {
+                    // Full: keep every other point and sample half as often (long sorties stay small).
+                    var thin = new List<short>(600);
+                    for (int i = 0; i + 1 < _trail.Count; i += 4) { thin.Add(_trail[i]); thin.Add(_trail[i + 1]); }
+                    _trail.Clear(); _trail.AddRange(thin);
+                    _pathInterval *= 2f;
+                }
+                _pathTimer = 0f;
+                var gp = aircraft.transform.position;
+                short x = Unit100(gp.GlobalX()), z = Unit100(gp.GlobalZ());
+                int n = _trail.Count;
+                if (n < 2 || Math.Abs(_trail[n - 2] - x) + Math.Abs(_trail[n - 1] - z) >= 2) { _trail.Add(x); _trail.Add(z); }
+            }
             _wasLanded = landed;
             _lastPos = aircraft.transform.position;
             _lastSpeed = speed;
@@ -270,6 +297,8 @@ namespace PilotProfile
                     Stats.Count(Stats.deathsByKiller, kpu.definition.unitName);
                 if (Stats.currentSortie != null) Stats.currentSortie.deathCause = cause;
                 Stats.Today().deaths++;
+                Mark(2);
+                if (!string.IsNullOrEmpty(_matchMission) && !InFreeFlight) Stats.Mission(_matchMission).deaths++;
                 Stats.killStreak = 0;
                 _lastKill = -999f; // dying ends the chain: Update announces it now
                 SaveNow();
@@ -296,6 +325,8 @@ namespace PilotProfile
             Stats.Aircraft(_localName).kills++;
             if (Stats.currentSortie != null) Stats.currentSortie.kills++;
             Stats.Today().kills++;
+            Mark(1);
+            if (!string.IsNullOrEmpty(_matchMission)) Stats.Mission(_matchMission).kills++;
             if (++Stats.killStreak > Stats.bestKillStreak) Stats.bestKillStreak = Stats.killStreak;
             _multi = Time.time - _lastKill < 8f ? _multi + 1 : 1;
             _lastKill = Time.time;
@@ -304,6 +335,7 @@ namespace PilotProfile
             // The multi-kill toast waits for the chain to end (see Update), so a 7x shows once.
             var (wName, km) = CreditWeapon(killed, victim);
             if (km >= 20f) Stats.longKills++;
+            Stats.Count(Stats.Aircraft(_localName).weaponKills, wName);
             if (IsNight()) Stats.killsNight++;
             if (_downed) Stats.secretDeadMan++;
             else
@@ -436,6 +468,20 @@ namespace PilotProfile
         private bool _downed;
         private int _multi;
         private bool _revengeToasted;
+        private float[] _recSnap;
+        private readonly List<short> _trail = new List<short>(), _marks = new List<short>();
+        private string _mapKey;
+        private float _pathTimer, _pathInterval = 5f, _lastDamageMark = -999f;
+        internal SessionStart Session;
+
+        static short Unit100(float metres) => (short)Mathf.Clamp(Mathf.RoundToInt(metres / 100f), short.MinValue, short.MaxValue);
+
+        /// <summary>Flight map marker at the current position: 1 kill, 2 death, 3 damage taken.</summary>
+        private void Mark(short type)
+        {
+            if (!FlightMap.Value || _marks.Count > 300) return;
+            _marks.Add(type); _marks.Add(Unit100(_lastPos.GlobalX())); _marks.Add(Unit100(_lastPos.GlobalZ()));
+        }
         private float _lastKill = -999f;
         private bool _wasLanded;
         private float _airborne, _airborneMaxAgl; // since last touchdown
@@ -450,7 +496,7 @@ namespace PilotProfile
         private SortieRecord _report;
         private Rect _reportRect;
 
-        private bool InFreeFlight => !_countFreeFlight.Value && _matchMission != null
+        private bool InFreeFlight => !CountFreeFlight.Value && _matchMission != null
             && _matchMission.StartsWith("Free Flight", StringComparison.OrdinalIgnoreCase);
 
         private void TrackMatch()
@@ -474,7 +520,20 @@ namespace PilotProfile
         private void CloseSortie()
         {
             _offTimer = 0f;
+            var cs = Stats.currentSortie;
+            if (cs != null)
+            {
+                if (FlightMap.Value && _trail.Count >= 4) { cs.path = Pack.Encode(_trail); cs.marks = Pack.Encode(_marks); cs.map = _mapKey ?? ""; }
+                _trail.Clear(); _marks.Clear();
+            }
             var s = Stats.EndSortie();
+            if (s != null && !s.freeFlight)
+            {
+                s.records = Records.Beaten(Stats, _recSnap);
+                if (s.records.Count > 0 && RecordPopups.Value)
+                    ShowMessage((s.records.Count == 1 ? "New personal record\n" : "New personal records\n") + string.Join("  ·  ", s.records.Take(3)));
+            }
+            _recSnap = null;
             _haveLocal = false;
             if (s != null && !s.freeFlight && !string.IsNullOrEmpty(s.mission))
             {
@@ -484,7 +543,7 @@ namespace PilotProfile
                 mb.lastUtc = s.endedUtc;
                 if (!string.IsNullOrEmpty(s.result)) mb.lastResult = s.result;
             }
-            if (s != null && _showReport.Value && s.seconds > 20f) _report = s;
+            if (s != null && ShowReport.Value && s.seconds > 20f) _report = s;
             SaveNow();
         }
 
@@ -538,7 +597,11 @@ namespace PilotProfile
             if (!_haveLocal || InFreeFlight || victim == null || amount <= 0f) return;
             if (victim.persistentID.Equals(_localId))
             {
-                if (!by.Equals(_localId) && Stats.currentSortie != null) Stats.currentSortie.damaged = true;
+                if (!by.Equals(_localId) && Stats.currentSortie != null)
+                {
+                    Stats.currentSortie.damaged = true;
+                    if (Time.time - _lastDamageMark > 20f) { _lastDamageMark = Time.time; Mark(3); }
+                }
                 return;
             }
             if (!by.Equals(_localId)) return;
@@ -618,6 +681,11 @@ namespace PilotProfile
                 Row("Distance", $"{r.meters / 1000f:N0} km");
                 Row("Top speed", $"{r.topSpeed * 3.6f:N0} km/h (Mach {r.topSpeed / MetresPerSecondAtMach1:0.00})");
                 Row("Damage taken", r.damaged ? "Yes" : "None");
+                if (r.records != null && r.records.Count > 0)
+                {
+                    Header("New personal records");
+                    foreach (var x in r.records) GUILayout.Label("  " + x);
+                }
                 if (r.unlocked.Count > 0)
                 {
                     Header("Earned this sortie");
@@ -626,6 +694,7 @@ namespace PilotProfile
                 Header("Next up");
                 foreach (var (d, have, next) in Unlocks.Closest(Stats, 3))
                     Row(d.Name, $"{have:0.#} / {next:0.#} {d.Unit}");
+                if (!string.IsNullOrEmpty(r.path)) GUILayout.Label("<i>Flight map: PROFILE > LOG > MAP</i>");
                 GUILayout.Space(6);
                 if (GUILayout.Button("Close")) _report = null;
                 GUI.DragWindow();
@@ -683,7 +752,7 @@ namespace PilotProfile
 
         private void Toast(string t)
         {
-            if (_showToasts.Value) _toasts.Enqueue(t);
+            if (ShowToasts.Value) _toasts.Enqueue(t);
         }
 
         private void OnApplicationQuit()
@@ -717,7 +786,8 @@ namespace PilotProfile
                 normal = { textColor = new Color(0.95f, 0.72f, 0.25f) },
             };
             bool two = _toast.Contains("\n");
-            var r = new Rect((Screen.width - 620) / 2f, 70, 620, two ? 78 : 52);
+            float h = two ? 78 : 52;
+            var r = new Rect((Screen.width - 620) / 2f, ToastsAtBottom.Value ? Screen.height - 170 - h : 70, 620, h);
             GUI.color = new Color(1, 1, 1, 0.95f);
             GUI.Box(r, _toast, _toastStyle);
             GUI.Box(r, _toast, _toastStyle); // doubled for a darker backing
@@ -735,6 +805,7 @@ namespace PilotProfile
             Row("Missiles intercepted", s.killsMissile.ToString());
             Row("Deaths", $"{s.deaths}  (shot down {s.deathsShotDown}, other {s.deathsOther})");
             Row("K/D", s.deaths == 0 ? s.TotalKills.ToString() : ((float)s.TotalKills / s.deaths).ToString("0.00"));
+            Row("This session", Session.Line(s));
             Row("This sortie", s.currentSortie != null ? $"{s.currentSortie.kills} kills ({(_side == "" ? "?" : _side)})" : "-");
             Row("Ejections", s.ejections.ToString());
             if (s.teamkills > 0) Row("Teamkills", s.teamkills.ToString());
@@ -816,6 +887,29 @@ namespace PilotProfile
                 Plugin.Instance?.OnExplosion((PersistentID)__args[0], (float)__args[1]);
             }
             catch (Exception e) { Debug.LogWarning($"[PilotProfile] explosion hook: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Totals when the game started, for the "This session" summary.</summary>
+    internal sealed class SessionStart
+    {
+        readonly int _kills, _deaths, _sorties, _history, _challenges;
+        readonly float _seconds, _meters;
+
+        public SessionStart(Stats s)
+        {
+            _kills = s.TotalKills; _deaths = s.deaths; _sorties = s.sorties; _history = s.history.Count;
+            _challenges = s.challengesDone + s.dailyDone; _seconds = s.flightSeconds; _meters = s.metersFlown;
+        }
+
+        public int Sorties(Stats s) => s.sorties - _sorties;
+
+        public string Line(Stats s)
+        {
+            int unlocks = Math.Max(0, s.history.Count - _history), ch = s.challengesDone + s.dailyDone - _challenges;
+            return $"{Sorties(s)} sorties   ·   {s.TotalKills - _kills} kills   ·   {s.deaths - _deaths} deaths   ·   " +
+                   $"{(s.flightSeconds - _seconds) / 3600f:0.0} h   ·   {(s.metersFlown - _meters) / 1000f:N0} km" +
+                   (unlocks > 0 ? $"   ·   {unlocks} new in your timeline" : "") + (ch > 0 ? $"   ·   {ch} challenges" : "");
         }
     }
 }
