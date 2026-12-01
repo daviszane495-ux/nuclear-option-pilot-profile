@@ -4,17 +4,15 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
-**Latest version: [1.4.0](../../releases/latest)**. Download the zip from the release page.
+**Latest version: [1.5.0](../../releases/latest)**. Download the zip from the release page.
 
-## What's new in 1.4
-- **Flight map:** see each sortie's path over the terrain, with your kills, damage taken and
-  where you were lost.
-- **Personal record pop-ups** when you beat a best, and a **career timeline** of your
-  milestones.
-- **Monthly events:** a themed set of 5 harder challenges each month, with a badge.
-- **Prestige** at Air Chief Marshal, and **medal sets** that unlock new banner colours.
-- Mission win rates, your top weapon per aircraft, and a "this session" summary.
-- **Settings** in the CUSTOMISE tab, and a **Copy summary** button for Discord.
+## What's new in 1.5
+- **Rank names:** RAF, Royal Navy or your own **custom ranks**, typed in game (2 to 20 ranks).
+- **Callsign**, a **rank insignia** next to your rank, and a bar showing progress to the next rank.
+- **Compare aircraft** side by side, and **this week / last week** summaries with a weekly recap.
+- **Stat card** now saves to Downloads and is copied to the clipboard, with your top 3 medals.
+- **Backups, export and import:** load a daily backup or move your profile to another PC.
+- **Safer saving:** a PC crash can no longer wipe your profile.
 
 See the [changelog](CHANGELOG.md) for everything.
 
@@ -93,6 +91,8 @@ To uninstall, delete `BepInEx/plugins/PilotProfile`. Your stats are kept.
 | `MultiKillPopups` | true | Double / triple kill pop-ups |
 | `FlightMap` | true | Record flight paths for the map |
 | `PopupsAtBottom` | false | Show pop-ups near the bottom of the screen |
+| `RankStyle` | RAF | Rank names: `RAF`, `RN` (Royal Navy) or `Custom` |
+| `CustomRanks` | (example names) | Your custom ranks, lowest first, separated by commas |
 
 All of these can also be changed in the CUSTOMISE tab.
 
@@ -101,7 +101,7 @@ Stats are saved in `BepInEx/config/PilotProfile/stats.json` every 60 s, after ki
 deaths and nukes, and when you quit. Back the file up to keep your career. If it's ever
 damaged, it is copied to `stats.json.corrupt-<time>` and a fresh one is started.
 A daily copy is kept in `PilotProfile/backups/` (last 7 days), stat cards go to
-`PilotProfile/cards/`, and map pictures for the flight map go to `PilotProfile/maps/`.
+your Downloads folder, and map pictures for the flight map go to `PilotProfile/maps/`.
 
 ## Known limits
 - Kills from a weapon fired before you respawned in a new aircraft aren't counted.

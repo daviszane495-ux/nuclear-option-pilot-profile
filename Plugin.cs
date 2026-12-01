@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.4.0";
+        public const string Version = "1.5.0";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -28,6 +28,7 @@ namespace PilotProfile
         private string _path;
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private ConfigEntry<float> _nukeThresholdKt;
+        internal ConfigEntry<string> RankStyle, CustomRanks;
         internal ConfigEntry<bool> ShowToasts, ShowReport, CountFreeFlight, RecordPopups, MultiKillPopups, FlightMap, ToastsAtBottom;
         internal ConfigEntry<float> NightStart, NightEnd;
 
@@ -48,6 +49,18 @@ namespace PilotProfile
         private string _toast;
         private float _toastUntil;
 
+        internal string StatsPath => _path;
+
+        /// <summary>Reload stats.json from disk (after a restore or import).</summary>
+        internal void ReloadStats()
+        {
+            Stats = Stats.Load(_path, Logger.LogWarning);
+            Session = new SessionStart(Stats);
+            Stats.EndSortie();
+            Unlocks.Evaluate(Stats);
+            SaveNow();
+        }
+
         internal static void Log(string msg) => Instance?.Logger.LogInfo(msg);
 
         private void Awake()
@@ -66,6 +79,14 @@ namespace PilotProfile
             MultiKillPopups = Config.Bind("General", "MultiKillPopups", true, "Pop-up for double, triple and bigger multi-kills.");
             FlightMap = Config.Bind("General", "FlightMap", true, "Record your flight path for the map in PROFILE > LOG (last 10 sorties are kept).");
             ToastsAtBottom = Config.Bind("General", "PopupsAtBottom", false, "Show pop-ups near the bottom of the screen instead of the top.");
+            RankStyle = Config.Bind("General", "RankStyle", "RAF",
+                new ConfigDescription("Rank names: RAF (Royal Air Force), RN (Royal Navy) or Custom (CustomRanks below). Your progress is the same in all of them.",
+                    new AcceptableValueList<string>(Unlocks.RankStyles)));
+            CustomRanks = Config.Bind("General", "CustomRanks",
+                Unlocks.DefaultCustomRanks,
+                "Your own 10 rank names, lowest first, separated by commas. Used when RankStyle = Custom. " +
+                "Easiest to edit in game: PROFILE > CUSTOMISE > Settings. " +
+                "Empty or missing names use the RAF name for that step.");
             NightStart = Config.Bind("Night", "NightStartsHour", 19.5f, "Mission time of day (hours) after which it counts as night.");
             NightEnd = Config.Bind("Night", "NightEndsHour", 6f, "Mission time of day (hours) before which it counts as night.");
 
@@ -152,6 +173,7 @@ namespace PilotProfile
         private void BeginSortie(Aircraft aircraft)
         {
             CloseSortie(); // previous aircraft (respawn) closes its sortie
+            try { WeeklyRecap.MaybeShow(Stats); } catch (Exception e) { Logger.LogWarning($"Weekly recap: {e.Message}"); }
             _haveLocal = true;
             _localId = aircraft.persistentID;
             _wasLanded = true;

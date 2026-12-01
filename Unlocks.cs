@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace PilotProfile
@@ -52,11 +53,109 @@ namespace PilotProfile
         public static int MedalMetal(UnlockDef d) => d.Category == "Secret" || GoldTitles.Contains(d.Id) ? 3 : SilverTitles.Contains(d.Id) ? 2 : 1;
 
         // ---------------- Rank ----------------
-        public static readonly (string name, int points)[] Ranks =
+        static readonly (string name, int points)[] RafRanks =
         {
             ("Pilot Officer", 0), ("Flying Officer", 15), ("Flight Lieutenant", 40), ("Squadron Leader", 75),
             ("Wing Commander", 120), ("Group Captain", 175), ("Air Commodore", 240), ("Air Vice-Marshal", 315),
             ("Air Marshal", 400), ("Air Chief Marshal", 490),
+        };
+
+        // Royal Navy officer ranks, same points as the RAF ladder so switching keeps your progress.
+        static readonly (string name, int points)[] RnRanks =
+        {
+            ("Midshipman", 0), ("Sub-Lieutenant", 15), ("Lieutenant", 40), ("Lieutenant Commander", 75),
+            ("Commander", 120), ("Captain", 175), ("Commodore", 240), ("Rear Admiral", 315),
+            ("Vice Admiral", 400), ("Admiral", 490),
+        };
+
+        public static readonly string[] RankStyles = { "RAF", "RN", "Custom" };
+        public static string RankStyleName(string style) => style == "RN" ? "Royal Navy" : style == "Custom" ? "Custom" : "Royal Air Force";
+
+        static string _customSrc;
+        static (string name, int points)[] _custom;
+        public const int MinCustomRanks = 2, MaxCustomRanks = 20;
+
+        /// <summary>
+        /// Points needed for step i of an n-rank ladder: the RAF curve stretched or squeezed to n steps,
+        /// so the first rank is always 0 points and the last is always the top (490).
+        /// </summary>
+        public static int CustomPoints(int i, int n)
+        {
+            if (n <= 1) return 0;
+            float x = i * (RafRanks.Length - 1f) / (n - 1f);
+            int lo = Math.Min((int)x, RafRanks.Length - 2);
+            float t = x - lo;
+            return (int)Math.Round(RafRanks[lo].points + (RafRanks[lo + 1].points - RafRanks[lo].points) * t);
+        }
+
+        static string Fallback(int i) => i < RafRanks.Length ? RafRanks[i].name : $"Rank {i + 1}";
+
+        /// <summary>
+        /// Your own ranks from the CustomRanks config setting, lowest first, separated by commas.
+        /// 2 to 20 names; empty names fall back to a default name for that step.
+        /// </summary>
+        static (string name, int points)[] CustomRanks()
+        {
+            string src = Plugin.Instance?.CustomRanks?.Value ?? "";
+            if (_custom != null && src == _customSrc) return _custom;
+            var names = src.Split(',').Select(x => x.Trim()).ToList();
+            while (names.Count > 0 && names[names.Count - 1].Length == 0 && names.Count > MinCustomRanks) names.RemoveAt(names.Count - 1);
+            int n = Math.Max(MinCustomRanks, Math.Min(MaxCustomRanks, names.Count));
+            _custom = new (string, int)[n];
+            for (int i = 0; i < n; i++)
+            {
+                string nm = i < names.Count ? names[i] : "";
+                _custom[i] = (nm.Length > 0 ? nm : Fallback(i), CustomPoints(i, n));
+            }
+            _customSrc = src;
+            return _custom;
+        }
+
+        public static string DefaultCustomRanks =>
+            "Cadet, Ensign, Lieutenant, Captain, Major, Colonel, Brigadier, General, Marshal, Supreme Commander";
+
+        static void SaveCustom(List<string> names) => Plugin.Instance.CustomRanks.Value = string.Join(", ", names);
+
+        /// <summary>Rename one custom rank (0 = lowest). Commas are removed; empty uses a default name.</summary>
+        public static void SetCustomRank(int index, string name)
+        {
+            var names = CustomRanks().Select(r => r.name).ToList();
+            if (index < 0 || index >= names.Count) return;
+            names[index] = (name ?? "").Replace(",", " ").Trim();
+            if (names[index].Length == 0) names[index] = Fallback(index);
+            SaveCustom(names);
+        }
+
+        /// <summary>Insert a new rank just above step index (or at the top when index is the last).</summary>
+        public static void AddCustomRank(int index)
+        {
+            var names = CustomRanks().Select(r => r.name).ToList();
+            if (names.Count >= MaxCustomRanks) return;
+            names.Insert(Math.Min(index + 1, names.Count), "New rank");
+            SaveCustom(names);
+        }
+
+        public static void RemoveCustomRank(int index)
+        {
+            var names = CustomRanks().Select(r => r.name).ToList();
+            if (names.Count <= MinCustomRanks || index < 0 || index >= names.Count) return;
+            names.RemoveAt(index);
+            SaveCustom(names);
+        }
+
+        /// <summary>Replace all custom names with the RAF, RN or default set, as a starting point.</summary>
+        public static void ResetCustomRanks(string from)
+        {
+            var src = from == "RAF" ? RafRanks : from == "RN" ? RnRanks : null;
+            Plugin.Instance.CustomRanks.Value = src != null ? string.Join(", ", src.Select(r => r.name)) : DefaultCustomRanks;
+        }
+
+        /// <summary>The rank ladder for the chosen style (CUSTOMISE > Settings).</summary>
+        public static (string name, int points)[] Ranks => Plugin.Instance?.RankStyle?.Value switch
+        {
+            "RN" => RnRanks,
+            "Custom" => CustomRanks(),
+            _ => RafRanks,
         };
 
         /// <summary>Rank points: titles 1/3/6 by medal metal (secrets 5), ribbons 2 per tier.</summary>

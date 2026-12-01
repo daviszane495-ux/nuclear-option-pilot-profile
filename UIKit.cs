@@ -152,6 +152,56 @@ namespace PilotProfile
             return b;
         }
 
+        /// <summary>One-line text box. onDone runs when you press Enter or click away.</summary>
+        public static GameObject TextInput(Transform parent, string value, int maxChars, UnityAction<string> onDone, float width, float height)
+        {
+            var bg = Box(parent, "Input", Track);
+            Size(bg.gameObject, width, height);
+            var view = Stretch(Rect(bg.transform, "View"), 10, 4, 10, 4);
+            view.gameObject.AddComponent<RectMask2D>();
+            var label = Label(view, "", 17, Text);
+            Stretch(label.rectTransform);
+            // The input field builds its typing cursor when it is enabled, and only if it already
+            // knows its text, so set it up while inactive and switch it on at the end.
+            bg.gameObject.SetActive(false);
+            if (label is TMP_Text tmp)
+            {
+                tmp.richText = false;
+                tmp.enableWordWrapping = false;
+                var f = bg.gameObject.AddComponent<TMP_InputField>();
+                f.textViewport = view;
+                f.textComponent = tmp;
+                f.targetGraphic = bg;
+                f.characterLimit = maxChars;
+                f.richText = false;
+                f.customCaretColor = true;
+                f.caretColor = Amber;
+                f.caretWidth = 3;
+                f.caretBlinkRate = 0.85f;
+                f.selectionColor = new Color(Amber.r, Amber.g, Amber.b, 0.35f);
+                f.text = value;
+                f.onEndEdit.AddListener(onDone);
+            }
+            else
+            {
+                var txt = (UnityEngine.UI.Text)label;
+                txt.supportRichText = false;
+                txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+                var f = bg.gameObject.AddComponent<InputField>();
+                f.textComponent = txt;
+                f.targetGraphic = bg;
+                f.characterLimit = maxChars;
+                f.customCaretColor = true;
+                f.caretColor = Amber;
+                f.caretWidth = 3;
+                f.selectionColor = new Color(Amber.r, Amber.g, Amber.b, 0.35f);
+                f.text = value;
+                f.onEndEdit.AddListener(onDone);
+            }
+            bg.gameObject.SetActive(true);
+            return bg.gameObject;
+        }
+
         public static LayoutElement Size(GameObject go, float w = -1, float h = -1, float flexW = -1, float flexH = -1)
         {
             var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();

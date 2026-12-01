@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0
+- Royal Navy rank names: Midshipman up to Admiral. Switch between RAF and Royal Navy in
+  CUSTOMISE > Settings > Rank names (or `RankStyle` in the config). Your rank points and
+  progress are the same in both.
+- Custom ranks: pick Custom and type your own rank names right in CUSTOMISE > Settings.
+  Use + and - to have anywhere from 2 to 20 ranks; the points are spread out so the top rank
+  always needs 490. Start from the RAF, Navy or example names and edit any of them. Also
+  stored as `CustomRanks` in the config.
+- Callsign: set one in CUSTOMISE. It shows next to your name in the header, on the stat card
+  and in Copy summary.
+- Rank insignia next to your rank (stripes that grow as you rank up, a star at the top), plus a
+  bar showing how close you are to the next rank.
+- Weekly recap: on your first flight of a new week, a pop-up with last week's sorties, kills,
+  hours and best sortie. OVERVIEW also has "This week so far" and "Last week" cards.
+- Compare aircraft (AIRCRAFT tab): pick any two aircraft you've flown from drop-down lists and see kills, deaths,
+  K/D, survival, kills per hour, hours, top speed, mastery and top weapon side by side.
+- Stat card: saved to your Downloads folder and copied to the clipboard, ready to paste into
+  Discord. It shows your callsign, rank insignia and your top 3 medals with their names.
+- Backups, export and import (CUSTOMISE > Settings): load any of the last 7 daily backups,
+  export your profile to one file, and load an exported profile (for example from another PC).
+  Loading first keeps your current profile in `restore-points`, so it can be undone.
+- Safer saving: the stats file is forced onto the disk on every save, so a PC crash or power cut
+  can't leave it blank. If it is ever damaged anyway, the newest good daily backup is loaded
+  automatically instead of starting a new profile, and a damaged file is never copied into the
+  backups.
+
 ## 1.4.0
 - Flight map: each sortie's path is drawn over the terrain with kills, damage taken and where
   you were lost. Open it with MAP in the LOG tab's sortie log. The last 10 sorties are kept.

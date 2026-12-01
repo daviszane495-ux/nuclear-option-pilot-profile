@@ -180,6 +180,8 @@ namespace PilotProfile
 
         // v1.2: profile customisation ("" / empty = automatic)
         public string motto = "";
+        public string callsign = "";      // v1.5
+        public string lastRecapWeek = ""; // v1.5
         public string banner = "auto";
         public List<string> showcase = new List<string>();
         public List<string> displayedRibbons = new List<string>();
@@ -363,12 +365,41 @@ namespace PilotProfile
 
         // --- persistence -------------------------------------------------------
 
+        /// <summary>True when the file holds real JSON (a crash can leave it empty or full of zero bytes).</summary>
+        static bool LooksValid(string path)
+        {
+            try
+            {
+                var t = File.ReadAllText(path).Trim('\0', ' ', '\r', '\n', '\t', '﻿');
+                return t.StartsWith("{") && t.EndsWith("}");
+            }
+            catch { return false; }
+        }
+
         public static Stats Load(string path, Action<string> warn)
         {
             if (!File.Exists(path)) return new Stats();
+            if (!LooksValid(path))
+            {
+                // Keep the broken file, then fall back to the newest good daily backup.
+                var bad = path + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                File.Copy(path, bad, true);
+                var dir = Path.Combine(Path.GetDirectoryName(path), "backups");
+                var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "stats-*.json") : new string[0];
+                Array.Sort(files);
+                for (int i = files.Length - 1; i >= 0; i--)
+                {
+                    if (!LooksValid(files[i])) continue;
+                    warn($"stats.json was damaged (kept as {bad}); restored from {files[i]}");
+                    File.Copy(files[i], path, true);
+                    return Load(path, warn);
+                }
+                warn($"stats.json was damaged (kept as {bad}) and no good backup was found; starting fresh");
+                return new Stats();
+            }
             try
             {
-                var s = JsonConvert.DeserializeObject<Stats>(File.ReadAllText(path)) ?? new Stats();
+                var s = JsonConvert.DeserializeObject<Stats>(File.ReadAllText(path)) ?? throw new Exception("empty stats file");
                 s.killsByUnit ??= new List<CountEntry>();
                 s.aircraft ??= new List<AircraftStats>();
                 s.factions ??= new List<FactionStats>();
@@ -382,7 +413,7 @@ namespace PilotProfile
                 s.showcase ??= new List<string>();
                 s.displayedRibbons ??= new List<string>();
                 s.displayedMedals ??= new List<string>();
-                s.motto ??= "";
+                s.motto ??= ""; s.callsign ??= ""; s.lastRecapWeek ??= "";
                 s.deathsByCause ??= new List<CountEntry>();
                 s.days ??= new List<DayStat>();
                 s.challenges ??= new List<ChallengeState>();
@@ -425,7 +456,8 @@ namespace PilotProfile
             var dir = Path.Combine(Path.GetDirectoryName(path), "backups");
             Directory.CreateDirectory(dir);
             var today = Path.Combine(dir, $"stats-{DateTime.Now:yyyy-MM-dd}.json");
-            if (!File.Exists(today)) File.Copy(path, today);
+            // Never back up a damaged file: it would replace a good copy of today.
+            if (!File.Exists(today) && LooksValid(path)) File.Copy(path, today);
             var old = Directory.GetFiles(dir, "stats-*.json");
             Array.Sort(old);
             for (int i = 0; i < old.Length - 7; i++) File.Delete(old[i]);
@@ -436,7 +468,12 @@ namespace PilotProfile
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             Backup(path);
             var tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonConvert.SerializeObject(this, Formatting.Indented));
+            var bytes = new System.Text.UTF8Encoding(false).GetBytes(JsonConvert.SerializeObject(this, Formatting.Indented));
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true); // force it onto the disk, so a power cut can't leave a file of zero bytes
+            }
             if (File.Exists(path)) File.Delete(path);
             File.Move(tmp, path); // write-then-swap so a crash mid-save can't truncate the file
         }
