@@ -9,6 +9,30 @@ using UnityEngine.UI;
 
 namespace PilotProfile
 {
+    /// <summary>Seasons are calendar quarters; finishing all 3 monthly events in one counts towards Full Season.</summary>
+    internal static class Seasons
+    {
+        public static string Of(string yyyyMM)
+        {
+            if (yyyyMM == null || yyyyMM.Length < 7 || !int.TryParse(yyyyMM.Substring(0, 4), out int y) || !int.TryParse(yyyyMM.Substring(5, 2), out int m) || m < 1 || m > 12)
+                return "";
+            return $"{y}-Q{(m - 1) / 3 + 1}";
+        }
+
+        static IEnumerable<string> Months(Stats s) => s.eventBadges.Select(b => b.Split('|')[0]).Distinct();
+
+        public static int Full(Stats s) => Months(s).GroupBy(Of).Count(g => g.Key != "" && g.Count() >= 3);
+
+        public static int ThisSeasonDone(Stats s, out string label)
+        {
+            var now = DateTime.Now;
+            string key = Of(now.ToString("yyyy-MM"));
+            int q = (now.Month - 1) / 3;
+            label = $"{new[] { "Jan to Mar", "Apr to Jun", "Jul to Sep", "Oct to Dec" }[q]} {now.Year}";
+            return Months(s).Count(m => Of(m) == key);
+        }
+    }
+
     /// <summary>Daily backups, restore points and profile export / import (CUSTOMISE > Settings).</summary>
     internal static class ProfileFiles
     {
@@ -106,29 +130,63 @@ namespace PilotProfile
             return Directory.Exists(d) ? d : Path.Combine(BepInEx.Paths.ConfigPath, "PilotProfile", "cards");
         }
 
-        /// <summary>
-        /// Put the PNG on the clipboard as a picture (paste straight into Discord). Unity can only copy text,
-        /// so this asks Windows PowerShell to do it, hidden, in the background.
-        /// </summary>
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr owner);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool CloseClipboard();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EmptyClipboard();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint format, IntPtr mem);
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern uint RegisterClipboardFormat(string name);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr mem);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr mem);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr mem);
+        const uint CF_DIB = 8, GMEM_MOVEABLE = 2;
+
+        /// <summary>Copies a PNG to the clipboard with the Windows clipboard API (as a bitmap and as PNG).</summary>
         public static bool CopyImage(string file)
         {
             try
             {
-                string esc = file.Replace("'", "''");
-                string script = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; " +
-                                $"$i = [System.Drawing.Image]::FromFile('{esc}'); [System.Windows.Forms.Clipboard]::SetImage($i); $i.Dispose()";
-                var psi = new System.Diagnostics.ProcessStartInfo
+                byte[] png = File.ReadAllBytes(file);
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (!tex.LoadImage(png)) { UnityEngine.Object.Destroy(tex); return false; }
+                int w = tex.width, h = tex.height;
+                var px = tex.GetPixels32(); // bottom row first, which is what a bottom-up DIB wants
+                UnityEngine.Object.Destroy(tex);
+
+                var dib = new byte[40 + w * h * 4];
+                void I32(int at, int v) { dib[at] = (byte)v; dib[at + 1] = (byte)(v >> 8); dib[at + 2] = (byte)(v >> 16); dib[at + 3] = (byte)(v >> 24); }
+                I32(0, 40); I32(4, w); I32(8, h);
+                dib[12] = 1; dib[14] = 32; // planes, bits per pixel; compression BI_RGB = 0
+                I32(20, w * h * 4);
+                for (int i = 0, o = 40; i < px.Length; i++, o += 4)
                 {
-                    FileName = "powershell.exe",
-                    Arguments = "-NoProfile -NonInteractive -STA -WindowStyle Hidden -EncodedCommand " +
-                                Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)),
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                };
-                System.Diagnostics.Process.Start(psi)?.Dispose();
-                return true;
+                    dib[o] = px[i].b; dib[o + 1] = px[i].g; dib[o + 2] = px[i].r; dib[o + 3] = 255;
+                }
+
+                if (!OpenClipboard(IntPtr.Zero)) return false;
+                try
+                {
+                    EmptyClipboard();
+                    bool ok = Put(CF_DIB, dib);
+                    uint pngFormat = RegisterClipboardFormat("PNG");
+                    if (pngFormat != 0) Put(pngFormat, png); // keeps full quality in apps that read PNG (Discord, browsers)
+                    return ok;
+                }
+                finally { CloseClipboard(); }
             }
-            catch (Exception e) { Plugin.Log($"Couldn't copy the stat card to the clipboard: {e.Message}"); return false; }
+            catch (Exception e) { Plugin.Log($"Couldn't copy the image to the clipboard: {e.Message}"); return false; }
+        }
+
+        static bool Put(uint format, byte[] data)
+        {
+            IntPtr mem = GlobalAlloc(GMEM_MOVEABLE, (UIntPtr)data.Length);
+            if (mem == IntPtr.Zero) return false;
+            IntPtr p = GlobalLock(mem);
+            if (p == IntPtr.Zero) { GlobalFree(mem); return false; }
+            System.Runtime.InteropServices.Marshal.Copy(data, 0, p, data.Length);
+            GlobalUnlock(mem);
+            if (SetClipboardData(format, mem) == IntPtr.Zero) { GlobalFree(mem); return false; }
+            return true; // the clipboard owns the memory now
         }
     }
 

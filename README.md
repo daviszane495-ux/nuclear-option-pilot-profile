@@ -4,7 +4,15 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
-**Latest version: [1.5.1](../../releases/latest)**. Download the zip from the release page.
+**Latest version: [1.5.2](../../releases/latest)**. Download the zip from the release page.
+
+## What's new in 1.5.2
+- **Aircraft logbook:** a page for each aircraft with kills by weapon, its best sortie and map.
+- **Closest to unlocking** and **this month vs last month trends** on OVERVIEW.
+- **All sorties map**, **sortie cards** and **mission history**.
+- **Card preview** with Full, Compact and Aircraft stat card styles.
+- **Full Season** ribbon and a **MEDALS filter** (All, Unlocked, Locked, Close).
+- Clipboard copy now uses the Windows clipboard directly (no PowerShell).
 
 ## What's new in 1.5
 - **Rank names:** RAF, Royal Navy or your own **custom ranks**, typed in game (2 to 20 ranks).
@@ -34,7 +42,7 @@ See the [changelog](CHANGELOG.md) for everything.
   50 sorties.
 - **Challenges:** a daily challenge and 3 weekly challenges, plus mastery for every
   aircraft (10 levels; wings at 3, 6 and 10; an equippable title at 10).
-- **Medals:** 60 titles (6 secret) and 56 five-tier ribbons, each with a progress bar.
+- **Medals:** 60 titles (6 secret) and 57 five-tier ribbons, each with a progress bar.
   - Faction ribbons count only what you do while flying for that side
     (BDF in blue, PALA in red).
   - Equip any title you've unlocked.

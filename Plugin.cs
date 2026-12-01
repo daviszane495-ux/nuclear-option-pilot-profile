@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.5.1";
+        public const string Version = "1.5.2";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -28,7 +28,7 @@ namespace PilotProfile
         private string _path;
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private ConfigEntry<float> _nukeThresholdKt;
-        internal ConfigEntry<string> RankStyle, CustomRanks;
+        internal ConfigEntry<string> RankStyle, CustomRanks, CardStyle;
         internal ConfigEntry<bool> ShowToasts, ShowReport, CountFreeFlight, RecordPopups, MultiKillPopups, FlightMap, ToastsAtBottom;
         internal ConfigEntry<float> NightStart, NightEnd;
 
@@ -79,6 +79,8 @@ namespace PilotProfile
             MultiKillPopups = Config.Bind("General", "MultiKillPopups", true, "Pop-up for double, triple and bigger multi-kills.");
             FlightMap = Config.Bind("General", "FlightMap", true, "Record your flight path for the map in PROFILE > LOG (last 10 sorties are kept).");
             ToastsAtBottom = Config.Bind("General", "PopupsAtBottom", false, "Show pop-ups near the bottom of the screen instead of the top.");
+            CardStyle = Config.Bind("General", "CardStyle", "Full",
+                new ConfigDescription("Stat card layout: Full, Compact or Aircraft.", new AcceptableValueList<string>("Full", "Compact", "Aircraft")));
             RankStyle = Config.Bind("General", "RankStyle", "RAF",
                 new ConfigDescription("Rank names: RAF (Royal Air Force), RN (Royal Navy) or Custom (CustomRanks below). Your progress is the same in all of them.",
                     new AcceptableValueList<string>(Unlocks.RankStyles)));

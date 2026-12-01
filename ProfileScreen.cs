@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using UnityEngine;
@@ -74,6 +75,9 @@ namespace PilotProfile
         bool _confirmPrestige;
         string _confirmRestore;
         int _cmpA, _cmpB = 1, _cmpOpen;
+        string _logbook, _missionOpen; // v1.6: open aircraft logbook / mission history
+        bool _mapAll;
+        int _medalFilter; // 0 all, 1 unlocked, 2 locked, 3 close
 
         public static void Open(Transform overlay)
         {
@@ -91,7 +95,7 @@ namespace PilotProfile
 
         void Update()
         {
-            if (BepInEx.UnityInput.Current.GetKeyDown(KeyCode.Escape)) Close();
+            if (BepInEx.UnityInput.Current.GetKeyDown(KeyCode.Escape)) { if (_preview != null) ClosePreview(); else Close(); }
             if (!_avatarShown && (_avatarPoll += Time.unscaledDeltaTime) > 0.5f && _avatarPoll < 15f)
             {
                 _avatarPoll = Mathf.Floor(_avatarPoll) + 0.01f;
@@ -253,19 +257,64 @@ namespace PilotProfile
             Plugin.Instance.ShowMessage("Summary copied to the clipboard");
         }
 
-        void SaveCard()
+        void SaveCard() => SaveImage("stat-card", "Stat card", () => BuildCard());
+
+        /// <summary>Builds a card on screen, saves it to Downloads as a PNG and copies it to the clipboard.</summary>
+        GameObject _preview;
+        bool _capturing;
+
+        /// <summary>Shows the card first; DOWNLOAD saves it and copies it to the clipboard.</summary>
+        void SaveImage(string prefix, string what, Func<RectTransform> build)
         {
-            var dir = CardOutput.Downloads();
-            System.IO.Directory.CreateDirectory(dir);
-            var file = System.IO.Path.Combine(dir, $"stat-card-{DateTime.Now:yyyy-MM-dd-HHmmss}.png");
-            StartCoroutine(Capture(file));
+            if (_capturing) return;
+            ClosePreview();
+            var root = UIKit.Rect(transform, "CardPreview");
+            UIKit.Stretch(root);
+            root.SetAsLastSibling();
+            root.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.85f); // also blocks clicks behind
+            _preview = root.gameObject;
+            var card = build();
+            card.SetParent(root, false);
+
+            var col = UIKit.Rect(root, "Buttons");
+            col.anchorMin = col.anchorMax = new Vector2(0f, 0.5f);
+            col.pivot = new Vector2(0f, 0.5f);
+            col.anchoredPosition = new Vector2(30f, 0f);
+            col.sizeDelta = new Vector2(260f, 420f);
+            UIKit.Layout<VerticalLayoutGroup>(col.gameObject, 10).childForceExpandHeight = false;
+            UIKit.Size(UIKit.Label(col, $"PREVIEW   ·   {what.ToUpperInvariant()}", 18, UIKit.Amber).gameObject, h: 30);
+            UIKit.GameButton(col, "Download", () =>
+            {
+                var dir = CardOutput.Downloads();
+                System.IO.Directory.CreateDirectory(dir);
+                var file = System.IO.Path.Combine(dir, $"{prefix}-{DateTime.Now:yyyy-MM-dd-HHmmss}.png");
+                StartCoroutine(Capture(file, what, card, col.gameObject));
+            }, 260, 46);
+            if (prefix == "stat-card")
+            {
+                UIKit.Size(UIKit.Label(col, "STYLE", 14, UIKit.Muted).gameObject, h: 22);
+                foreach (var st in new[] { "Full", "Compact", "Aircraft" })
+                {
+                    string style = st;
+                    bool on = Plugin.Instance.CardStyle.Value == style;
+                    UIKit.GameButton(col, on ? $"[ {style} ]" : style, () => { Plugin.Instance.CardStyle.Value = style; SaveImage(prefix, what, build); }, 260, 42);
+                }
+            }
+            UIKit.GameButton(col, "Cancel", ClosePreview, 260, 46);
         }
 
-        System.Collections.IEnumerator Capture(string file)
+        void ClosePreview()
         {
+            if (_preview != null) Destroy(_preview);
+            _preview = null;
+        }
+
+        System.Collections.IEnumerator Capture(string file, string what, RectTransform card, GameObject buttons)
+        {
+            _capturing = true;
             var tip = transform.Find("Tooltip");
             if (tip != null) tip.gameObject.SetActive(false);
-            var card = BuildCard();
+            buttons.SetActive(false);
             yield return new WaitForEndOfFrame();
             yield return new WaitForEndOfFrame();
             try
@@ -288,30 +337,35 @@ namespace PilotProfile
                 Destroy(crop);
                 Plugin.Log($"Stat card saved to {file}");
                 bool copied = CardOutput.CopyImage(file);
-                Plugin.Instance.ShowMessage(copied ? "Stat card saved to Downloads and copied to the clipboard" : "Stat card saved to Downloads");
+                Plugin.Instance.ShowMessage(copied ? $"{what} saved to Downloads and copied to the clipboard" : $"{what} saved to Downloads");
             }
-            catch (Exception e) { Plugin.Instance.ShowMessage($"Couldn't save the stat card: {e.Message}"); }
-            Destroy(card.gameObject);
+            catch (Exception e) { Plugin.Instance.ShowMessage($"Couldn't save the {what.ToLowerInvariant()}: {e.Message}"); }
+            ClosePreview();
+            _capturing = false;
             if (tip != null) tip.gameObject.SetActive(true);
         }
 
         /// <summary>A share-sized (1200 x 630) card drawn on top of the screen for capture.</summary>
-        RectTransform BuildCard()
+        RectTransform BuildCard(string style = null)
         {
+            style = style ?? Plugin.Instance.CardStyle.Value;
+            var focus = style == "Aircraft"
+                ? S.aircraft.Find(a => a.name == _logbook) ?? S.aircraft.OrderByDescending(a => a.Xp).FirstOrDefault() : null;
+            bool compact = style == "Compact";
             var bc = Banner.For(S);
             var card = UIKit.Box(transform, "StatCard", new Color(bc.r * 0.55f + 0.1f, bc.g * 0.55f + 0.1f, bc.b * 0.55f + 0.1f, 1f)).rectTransform;
             card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
-            card.sizeDelta = new Vector2(1200, 630);
+            card.sizeDelta = new Vector2(compact ? 900 : 1200, 630);
             card.SetAsLastSibling();
             var v = UIKit.Layout<VerticalLayoutGroup>(card.gameObject, 18, 36);
             v.childForceExpandHeight = false;
             // Height follows the content, so there's no empty band at the bottom.
             card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            var top = UIKit.Row(card, 230, 30);
+            var top = UIKit.Row(card, compact ? 170 : 230, 30);
             top.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
             var av = UIKit.Box(top, "Avatar", UIKit.Card);
-            UIKit.Size(av.gameObject, 220, 220);
+            UIKit.Size(av.gameObject, compact ? 160 : 220, compact ? 160 : 220);
             var pic = Avatar.Get();
             string name = PilotName();
             if (pic != null) { av.sprite = pic; av.color = Color.white; }
@@ -328,11 +382,13 @@ namespace PilotProfile
             RankBadge.Draw(cr, Unlocks.RankIndex(S), Unlocks.Ranks.Length, 50, 30);
             UIKit.Size(UIKit.Label(cr, $"{Unlocks.RankLabel(S).ToUpperInvariant()}   ·   {Unlocks.TitleName(S).ToUpperInvariant()}", 26, UIKit.Amber).gameObject, h: 32, flexW: 1);
             var ace = S.aircraft.OrderByDescending(a => a.Xp).FirstOrDefault();
-            if (ace != null)
+            if (ace != null && focus == null && !compact)
                 UIKit.Size(UIKit.Label(info, $"Best aircraft: {ace.name}   ·   Mastery {ace.Mastery}" +
                     (Unlocks.MasteryBadge(ace.Mastery) == "" ? "" : $"   ·   {Unlocks.MasteryBadge(ace.Mastery)}"), 20, Unlocks.MasteryColor(Math.Max(3, ace.Mastery))).gameObject, h: 26);
             if (!string.IsNullOrEmpty(S.motto)) UIKit.Size(UIKit.Label(info, $"<i>\"{S.motto}\"</i>", 22, UIKit.Text).gameObject, h: 28);
 
+            if (!compact && focus == null)
+            {
             var deco = UIKit.Row(info, 72, 18);
             deco.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
             deco.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleLeft;
@@ -354,22 +410,101 @@ namespace PilotProfile
                 UIKit.Medal(m, Unlocks.MedalStripes(d), Unlocks.MedalMetal(d), Unlocks.MedalGlyph(d), 42, true);
                 UIKit.Size(UIKit.Label(m, d.Name, 16, Color.white).gameObject, w: 130, h: 60);
             }
+            }
 
-            var tiles = UIKit.Row(card, 150, 16);
+            if (focus != null) AircraftCardBody(card, focus);
+            var tiles = UIKit.Row(card, compact ? 120 : 150, 16);
             tiles.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
-            foreach (var (label, value) in Showcase.For(S))
+            IEnumerable<(string, string)> items = focus != null ? AircraftTiles(focus) : Showcase.For(S).Select(t => (t.label, t.value));
+            foreach (var (label, value) in items)
             {
                 var t = UIKit.Box(tiles, "Tile", new Color(0, 0, 0, 0.35f));
                 UIKit.Size(t.gameObject, flexW: 1);
                 UIKit.Layout<VerticalLayoutGroup>(t.gameObject, 4, 18);
                 UIKit.Label(t.transform, label.ToUpperInvariant(), 18, UIKit.Muted);
-                UIKit.Size(UIKit.Label(t.transform, value, 44, Color.white).gameObject, h: 56);
+                UIKit.Size(UIKit.Label(t.transform, value, compact ? 36 : 44, Color.white).gameObject, h: 56);
             }
 
             var foot = UIKit.Row(card, 30, 10);
             UIKit.Size(UIKit.Label(foot, $"{S.sorties} sorties   ·   {S.flightSeconds / 3600f:0.0} h flown   ·   {Unlocks.RankPoints(S)} rank points", 18, UIKit.Text).gameObject, flexW: 1);
             UIKit.Size(UIKit.Label(foot, "PILOT PROFILE   ·   NUCLEAR OPTION", 18, UIKit.Muted, TextAnchor.MiddleRight).gameObject, flexW: 1);
             return card;
+        }
+
+        static (string, string)[] AircraftTiles(AircraftStats a) => new[]
+        {
+            ("Kills", a.kills.ToString("N0")),
+            ("K/D", (a.deaths == 0 ? a.kills : (float)a.kills / a.deaths).ToString("0.00")),
+            ("Hours", $"{a.seconds / 3600f:0.0}"),
+            ("Mastery", a.Mastery.ToString()),
+        };
+
+        static void AircraftCardBody(Transform card, AircraftStats a)
+        {
+            var ab = UIKit.Box(card, "Aircraft", new Color(0, 0, 0, 0.35f));
+            UIKit.Layout<VerticalLayoutGroup>(ab.gameObject, 4, 18);
+            UIKit.Size(UIKit.Label(ab.transform, a.name.ToUpperInvariant(), 40, UIKit.Amber).gameObject, h: 50);
+            var tw = a.weaponKills.OrderByDescending(e => e.count).FirstOrDefault();
+            string badge = Unlocks.MasteryBadge(a.Mastery);
+            UIKit.Size(UIKit.Label(ab.transform, $"{a.sorties:N0} sorties   ·   {(a.sorties == 0 ? 0 : 100 * a.survived / a.sorties)}% survived   ·   Top speed {a.topSpeed * 3.6f:N0} km/h" +
+                (tw != null ? $"   ·   Top weapon: {Short(tw.key)} ({tw.count})" : "") + (badge != "" ? $"   ·   {badge}" : ""), 20, UIKit.Text).gameObject, h: 28);
+        }
+
+        /// <summary>A shareable picture of one sortie (CARD in the LOG sortie log).</summary>
+        RectTransform BuildSortieCard(SortieRecord r)
+        {
+            var bc = Banner.For(S);
+            var card = UIKit.Box(transform, "SortieCard", new Color(bc.r * 0.55f + 0.1f, bc.g * 0.55f + 0.1f, bc.b * 0.55f + 0.1f, 1f)).rectTransform;
+            card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(1200, 630);
+            card.SetAsLastSibling();
+            var v = UIKit.Layout<VerticalLayoutGroup>(card.gameObject, 12, 32);
+            v.childForceExpandHeight = false;
+            card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            UIKit.Size(UIKit.Label(card, NameWithCallsign(PilotName(), 30), 44, Color.white).gameObject, h: 54);
+            var cr = UIKit.Row(card, 32, 12);
+            cr.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            cr.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleLeft;
+            RankBadge.Draw(cr, Unlocks.RankIndex(S), Unlocks.Ranks.Length, 50, 30);
+            UIKit.Size(UIKit.Label(cr, $"{Unlocks.RankLabel(S).ToUpperInvariant()}   ·   {Unlocks.TitleName(S).ToUpperInvariant()}", 24, UIKit.Amber).gameObject, h: 32, flexW: 1);
+            UIKit.Size(UIKit.Label(card, $"SORTIE REPORT   ·   {When(r.endedUtc)}", 20, UIKit.Muted).gameObject, h: 28);
+            UIKit.Size(UIKit.Label(card, r.aircraft + (string.IsNullOrEmpty(r.side) ? "" : $" for {r.side}") +
+                (string.IsNullOrEmpty(r.mission) ? "" : $"   ·   {r.mission}") + (string.IsNullOrEmpty(r.result) ? "" : $"   ·   {r.result}"), 26, Color.white).gameObject, h: 34);
+
+            string outcome = r.died ? "Lost" : "Returned";
+            CardTiles(card, 120, 38, new[]
+            {
+                ("Kills", r.kills.ToString("N0")),
+                ("Time in the air", $"{r.seconds / 60f:0} min"),
+                ("Distance", $"{r.meters / 1000f:N0} km"),
+                ("Top speed", $"{r.topSpeed * 3.6f:N0} km/h"),
+                ("Outcome", outcome),
+            });
+            if (r.died && !string.IsNullOrEmpty(r.deathCause))
+                UIKit.Size(UIKit.Label(card, $"Lost to: {r.deathCause}", 18, UIKit.Text).gameObject, h: 26);
+            if (r.records != null && r.records.Count > 0)
+                UIKit.Size(UIKit.Label(card, "Records beaten: " + string.Join(", ", r.records), 18, UIKit.Amber).gameObject, h: 26);
+            if (Pack.Decode(r.path).Count >= 4) DrawMap(card, new List<SortieRecord> { r }, 1136, 360, true, out _);
+
+            var foot = UIKit.Row(card, 30, 10);
+            UIKit.Size(UIKit.Label(foot, $"{S.sorties} career sorties   ·   {S.TotalKills:N0} career kills", 18, UIKit.Text).gameObject, flexW: 1);
+            UIKit.Size(UIKit.Label(foot, "PILOT PROFILE   ·   NUCLEAR OPTION", 18, UIKit.Muted, TextAnchor.MiddleRight).gameObject, flexW: 1);
+            return card;
+        }
+
+        static void CardTiles(Transform card, float h, int valueSize, IEnumerable<(string label, string value)> items)
+        {
+            var tiles = UIKit.Row(card, h, 16);
+            tiles.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
+            foreach (var (label, value) in items)
+            {
+                var t = UIKit.Box(tiles, "Tile", new Color(0, 0, 0, 0.35f));
+                UIKit.Size(t.gameObject, flexW: 1);
+                UIKit.Layout<VerticalLayoutGroup>(t.gameObject, 4, 16);
+                UIKit.Label(t.transform, label.ToUpperInvariant(), 16, UIKit.Muted);
+                UIKit.Size(UIKit.Label(t.transform, value, valueSize, Color.white).gameObject, h: valueSize + 10);
+            }
         }
 
         static string PilotName()
@@ -449,6 +584,9 @@ namespace PilotProfile
             Tiles(c, ("Flight time", $"{S.flightSeconds / 3600f:0.0} h", UIKit.Text), ("Distance", $"{S.metersFlown / 1000f:N0} km", UIKit.Text),
                      ("Top speed", $"{S.topSpeed * 3.6f:N0} km/h", UIKit.Text), ("Nukes", S.nukes.ToString("N0"), UIKit.Amber));
 
+            ClosestCard(c);
+            TrendsCard(c);
+
             var two = UIKit.Row(c, 250, 12);
             ((HorizontalLayoutGroup)two.GetComponent<HorizontalLayoutGroup>()).childForceExpandWidth = true;
 
@@ -482,10 +620,80 @@ namespace PilotProfile
             UIKit.Label(recent, "Green: returned with kills   Grey: returned   Red: lost", 13, UIKit.Muted);
         }
 
+        /// <summary>How far to the next tier (0-1), or -1 when there's nothing left to unlock or it's secret.</summary>
+        float NextFrac(UnlockDef d)
+        {
+            if (!d.Tracked || d.Id == "recruit") return -1f;
+            int tier = S.UnlockedTier(d.Id);
+            if (tier >= d.Tiers.Length || (d.Hidden && tier == 0)) return -1f;
+            float next = d.Tiers[tier];
+            if (next <= 0) return -1f;
+            try { return Mathf.Clamp01(d.Progress(S) / next); } catch { return -1f; }
+        }
+
+        void ClosestCard(Transform c)
+        {
+            var near = Unlocks.All.Select(d => (d, f: NextFrac(d))).Where(x => x.f >= 0f && x.f < 1f)
+                .OrderByDescending(x => x.f).Take(3).ToList();
+            if (near.Count == 0) return;
+            var cc = Card(c, "Closest to unlocking");
+            foreach (var (d, f) in near)
+            {
+                int tier = S.UnlockedTier(d.Id);
+                string what = d.Kind == UnlockKind.Ribbon ? $"{d.Name} {Unlocks.Roman(tier + 1)}" : d.Name;
+                BarRow(cc, what, $"{Fmt(d.Progress(S), d.Unit)} / {Fmt(d.Tiers[tier], d.Unit)}", f, UIKit.Amber, 260, 220);
+                UIKit.Size(UIKit.Label(cc, d.Description, 13, UIKit.Muted).gameObject, h: 18);
+            }
+        }
+
+        /// <summary>This month so far against last month, from the daily totals.</summary>
+        void TrendsCard(Transform c)
+        {
+            var now = DateTime.Now;
+            (int k, int d, int s, float h) Sum(DateTime m)
+            {
+                string key = m.ToString("yyyy-MM");
+                int k = 0, d = 0, s = 0; float h = 0;
+                foreach (var day in S.days)
+                    if (day.date != null && day.date.StartsWith(key)) { k += day.kills; d += day.deaths; s += day.sorties; h += day.seconds / 3600f; }
+                return (k, d, s, h);
+            }
+            var a = Sum(now);
+            var b = Sum(now.AddMonths(-1));
+            if (a.s == 0 && b.s == 0) return;
+            var tc = Card(c, $"Trends   ·   {now:MMMM} so far against {now.AddMonths(-1):MMMM}");
+            float Kd((int k, int d, int s, float h) x) => x.d == 0 ? x.k : (float)x.k / x.d;
+            float Kph((int k, int d, int s, float h) x) => x.h < 0.05f ? 0f : x.k / x.h;
+            float Surv((int k, int d, int s, float h) x) => x.s == 0 ? 0f : 100f * Math.Max(0, x.s - x.d) / x.s;
+            void Trend(string label, float now_, float last, string fmt, string unit, bool have)
+            {
+                string change = "";
+                if (have && b.s > 0)
+                {
+                    float diff = now_ - last;
+                    change = Math.Abs(diff) < 0.005f ? "   ·   <color=#9AA0A6>no change</color>"
+                        : diff > 0 ? $"   ·   <color=#6FCF6F>up {diff.ToString(fmt)}{unit}</color>"
+                        : $"   ·   <color=#E06060>down {(-diff).ToString(fmt)}{unit}</color>";
+                }
+                KeyValue(tc, label, $"{(have ? now_.ToString(fmt) + unit : "-")}   (last month {(b.s > 0 ? last.ToString(fmt) + unit : "-")}){change}");
+            }
+            Trend("K/D", Kd(a), Kd(b), "0.00", "", a.s > 0);
+            Trend("Kills per hour", Kph(a), Kph(b), "0.0", "", a.s > 0);
+            Trend("Survival rate", Surv(a), Surv(b), "0", "%", a.s > 0);
+            Trend("Sorties", a.s, b.s, "0", "", true);
+            if (b.s == 0) UIKit.Size(UIKit.Label(tc, "Fly in two months in a row to see how you're trending.", 13, UIKit.Muted).gameObject, h: 18);
+        }
+
         // ------------------------------------------------------------------ aircraft
 
         void Aircraft(Transform c)
         {
+            if (_logbook != null)
+            {
+                var la = S.aircraft.Find(a => a.name == _logbook);
+                if (la != null) { Logbook(c, la); return; }
+                _logbook = null;
+            }
             var unflown = AllAircraftNames().Where(n => !S.aircraft.Exists(a => a.name == n)).ToList();
             int total = S.aircraft.Count + unflown.Count;
             UIKit.Size(UIKit.Label(c, $"{S.aircraft.Count} of {total} aircraft flown", 16, UIKit.Muted).gameObject, h: 24);
@@ -493,7 +701,7 @@ namespace PilotProfile
             if (S.aircraft.Count == 0 && unflown.Count == 0) { UIKit.Label(c, "No aircraft flown yet.", 18, UIKit.Muted); return; }
             var grid = UIKit.Rect(c, "Hangar");
             var g = grid.gameObject.AddComponent<GridLayoutGroup>();
-            g.cellSize = new Vector2(340, 320);
+            g.cellSize = new Vector2(340, 364);
             g.spacing = new Vector2(12, 12);
             g.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             g.constraintCount = 4;
@@ -530,6 +738,8 @@ namespace PilotProfile
                     var t = UIKit.Label(chip.transform, badge.ToUpperInvariant() + (a.Mastery >= 10 ? "   ·   TITLE UNLOCKED" : ""), 15, new Color(0.08f, 0.08f, 0.09f), TextAnchor.MiddleCenter);
                     UIKit.Stretch(t.rectTransform);
                 }
+                var nm = a.name;
+                UIKit.GameButton(card.transform, "Logbook", () => { _logbook = nm; _tab = -1; ShowTab(1); }, 316, 36);
             }
             foreach (var n in unflown)
             {
@@ -538,6 +748,57 @@ namespace PilotProfile
                 UIKit.Size(UIKit.Label(card.transform, n, 22, UIKit.Muted).gameObject, h: 30);
                 UIKit.Label(card.transform, "Not flown yet", 16, UIKit.Muted);
             }
+        }
+
+        /// <summary>One aircraft's own page: everything you've done in it.</summary>
+        void Logbook(Transform c, AircraftStats a)
+        {
+            var top = UIKit.Row(c, 46, 10);
+            top.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            UIKit.GameButton(top, "Back to hangar", () => { _logbook = null; _tab = -1; ShowTab(1); }, 260, 42);
+            Tip.Add(UIKit.GameButton(top, "Aircraft stat card", () => SaveImage("aircraft-card", "Aircraft card", () => BuildCard("Aircraft")), 300, 42),
+                "Saves a stat card for this aircraft to Downloads and copies it to the clipboard.");
+            UIKit.Size(UIKit.Label(c, $"{a.name.ToUpperInvariant()}   ·   LOGBOOK", 30, UIKit.Amber).gameObject, h: 42);
+            float kd = a.deaths == 0 ? a.kills : (float)a.kills / a.deaths;
+            Tiles(c, ("Sorties", a.sorties.ToString("N0"), UIKit.Text), ("Flight time", $"{a.seconds / 3600f:0.0} h", UIKit.Text),
+                     ("Kills", a.kills.ToString("N0"), UIKit.Amber), ("Deaths", a.deaths.ToString("N0"), UIKit.Text));
+            Tiles(c, ("K/D", kd.ToString("0.00"), UIKit.Text),
+                     ("Kills per hour", a.seconds < 60f ? "-" : (a.kills / (a.seconds / 3600f)).ToString("0.0"), UIKit.Text),
+                     ("Survived", a.sorties == 0 ? "-" : $"{100 * a.survived / a.sorties}%", UIKit.Text),
+                     ("Top speed", $"{a.topSpeed * 3.6f:N0} km/h", UIKit.Text));
+
+            var mc = Card(c, "Mastery");
+            MasteryBar(mc, a);
+            string badge = Unlocks.MasteryBadge(a.Mastery);
+            UIKit.Size(UIKit.Label(mc, badge == "" ? "Bronze wings at Mastery 3, silver at 6 and gold at 10." : $"{badge} earned." +
+                (a.Mastery >= 10 ? $" \"{a.name} Master\" title unlocked." : ""), 14, UIKit.Muted).gameObject, h: 20);
+
+            var wk = Card(c, "Kills by weapon");
+            var weapons = a.weaponKills.OrderByDescending(e => e.count).ToList();
+            if (weapons.Count == 0) UIKit.Label(wk, "No weapon kills in this aircraft yet.", 16, UIKit.Muted);
+            int wmax = weapons.Count > 0 ? Math.Max(1, weapons[0].count) : 1;
+            foreach (var e in weapons) BarRow(wk, e.key, e.count.ToString("N0"), (float)e.count / wmax, UIKit.Amber, 320);
+
+            var mine = S.recentSorties.Where(r => r.aircraft == a.name).ToList();
+            var best = mine.OrderByDescending(r => r.kills).ThenBy(r => r.died).FirstOrDefault();
+            var bc = Card(c, "Best recent sortie");
+            if (best == null) UIKit.Label(bc, "No sorties in this aircraft among your last 50.", 16, UIKit.Muted);
+            else
+            {
+                KeyValue(bc, $"{When(best.endedUtc)}{(string.IsNullOrEmpty(best.mission) ? "" : "   ·   " + best.mission)}",
+                    $"{best.kills} kills   ·   {best.seconds / 60f:0} min   ·   {(best.died ? "Lost" : "Returned")}");
+                var bb = best;
+                var brow = UIKit.Row(bc, 40, 10);
+                brow.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                UIKit.GameButton(brow, "Sortie card", () => SaveImage("sortie-card", "Sortie card", () => BuildSortieCard(bb)), 220, 38);
+                if (!string.IsNullOrEmpty(best.path)) FlightMapCard(c, best);
+            }
+
+            var rc = Card(c, $"Recent sorties in the {a.name}");
+            if (mine.Count == 0) UIKit.Label(rc, "None among your last 50 sorties.", 16, UIKit.Muted);
+            foreach (var r in Enumerable.Reverse(mine).Take(10))
+                KeyValue(rc, When(r.endedUtc), $"{r.kills} kills   ·   {r.seconds / 60f:0} min   ·   {(r.died ? "Lost" : "Returned")}" +
+                    (string.IsNullOrEmpty(r.result) ? "" : $"   ·   {r.result}"));
         }
 
         void MasteryBar(Transform parent, AircraftStats a)
@@ -590,6 +851,11 @@ namespace PilotProfile
             int dmax = causes.Count > 0 ? causes[0].count : 1;
             foreach (var e in causes) BarRow(dc, e.key, e.count.ToString("N0"), (float)e.count / dmax, UIKit.Bad, 220);
 
+            var mrow = UIKit.Row(c, 44, 10);
+            mrow.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            Tip.Add(UIKit.GameButton(mrow, _mapAll ? "[ All sorties map ]" : "All sorties map", () => { _mapAll = !_mapAll; ShowTab(TabLog); }, 300, 40),
+                "Your last 10 recorded sorties on one map: where you fight and where you get shot down.");
+            if (_mapAll) AllMapCard(c);
             if (_mapSortie != null) FlightMapCard(c, _mapSortie);
             var log = Card(c, "Sortie log (last 50)");
             if (S.recentSorties.Count == 0) UIKit.Label(log, "Fly a sortie to start your log.", 16, UIKit.Muted);
@@ -598,13 +864,15 @@ namespace PilotProfile
                 string outcome = r.died ? "Lost" + (string.IsNullOrEmpty(r.deathCause) ? "" : $" ({r.deathCause})") : "Returned";
                 string mission = string.IsNullOrEmpty(r.mission) ? "" : r.mission + "   ·   ";
                 string detail = $"{mission}{r.kills} kills   ·   {r.seconds / 60f:0} min   ·   {outcome}" + (string.IsNullOrEmpty(r.result) ? "" : $"   ·   {r.result}");
-                if (string.IsNullOrEmpty(r.path)) { KeyValue(log, $"{When(r.endedUtc)}   ·   {r.aircraft}", detail); continue; }
                 var row = UIKit.Row(log, 34, 10);
                 row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
                 UIKit.Size(UIKit.Label(row, $"{When(r.endedUtc)}   ·   {r.aircraft}", 16, UIKit.Text).gameObject, flexW: 1);
                 UIKit.Size(UIKit.Label(row, detail, 16, UIKit.Text, TextAnchor.MiddleRight).gameObject, flexW: 2);
                 var rr = r;
-                UIKit.GameButton(row, rr == _mapSortie ? "[ MAP ]" : "MAP", () => { _mapSortie = rr == _mapSortie ? null : rr; ShowTab(TabLog); }, 90, 32);
+                if (string.IsNullOrEmpty(r.path)) UIKit.Size(UIKit.Rect(row, "NoMap").gameObject, 90, 32);
+                else UIKit.GameButton(row, rr == _mapSortie ? "[ MAP ]" : "MAP", () => { _mapSortie = rr == _mapSortie ? null : rr; ShowTab(TabLog); }, 90, 32);
+                Tip.Add(UIKit.GameButton(row, "Card", () => SaveImage("sortie-card", "Sortie card", () => BuildSortieCard(rr)), 90, 32),
+                    "Saves a picture of this sortie to Downloads and copies it to the clipboard.");
             }
         }
 
@@ -767,15 +1035,41 @@ namespace PilotProfile
             var mb = Card(c, "Missions");
             if (S.missions.Count == 0) UIKit.Label(mb, "No missions recorded yet.", 16, UIKit.Muted);
             foreach (var m in S.missions.OrderByDescending(m => m.plays).Take(15))
-                KeyValue(mb, m.mission, $"{m.plays} sorties   ·   {m.wins} wins ({(m.plays == 0 ? 0 : 100 * m.wins / m.plays)}%)   ·   " +
+            {
+                var row = UIKit.Row(mb, 34, 10);
+                row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                UIKit.Size(UIKit.Label(row, m.mission, 16, UIKit.Text).gameObject, flexW: 1);
+                UIKit.Size(UIKit.Label(row, $"{m.plays} sorties   ·   {m.wins} wins ({(m.plays == 0 ? 0 : 100 * m.wins / m.plays)}%)   ·   " +
                     $"{m.kills} kills   ·   {m.deaths} deaths   ·   Best {m.bestKills}" +
-                    (string.IsNullOrEmpty(m.lastResult) ? "" : $"   ·   Last: {m.lastResult}"));
+                    (string.IsNullOrEmpty(m.lastResult) ? "" : $"   ·   Last: {m.lastResult}"), 16, UIKit.Text, TextAnchor.MiddleRight).gameObject, flexW: 3);
+                var mm = m.mission;
+                UIKit.GameButton(row, _missionOpen == mm ? "[ History ]" : "History", () => { _missionOpen = _missionOpen == mm ? null : mm; ShowTab(3); }, 160, 32);
+                if (_missionOpen == mm) MissionHistory(mb, m);
+            }
 
             var most = Card(c, "Most destroyed");
             var top = S.killsByUnit.OrderByDescending(e => e.count).Take(10).ToList();
             if (top.Count == 0) UIKit.Label(most, "Nothing destroyed yet.", 16, UIKit.Muted);
             int max = top.Count > 0 ? top[0].count : 1;
             foreach (var e in top) BarRow(most, e.key, e.count.ToString("N0"), (float)e.count / max, UIKit.Amber, 220);
+        }
+
+        void MissionHistory(Transform parent, MissionBest m)
+        {
+            var box = UIKit.Box(parent, "History", UIKit.CardDim);
+            UIKit.Layout<VerticalLayoutGroup>(box.gameObject, 4, 12);
+            var t = box.transform;
+            var runs = S.recentSorties.Where(r => r.mission == m.mission).ToList();
+            KeyValue(t, "Win rate", m.plays == 0 ? "-" : $"{100 * m.wins / m.plays}% ({m.wins} of {m.plays})");
+            KeyValue(t, "Kills per sortie", m.plays == 0 ? "-" : $"{(float)m.kills / m.plays:0.0}");
+            var best = runs.OrderByDescending(r => r.kills).ThenBy(r => r.died).FirstOrDefault();
+            KeyValue(t, "Best run", best == null || best.kills < m.bestKills ? $"{m.bestKills} kills"
+                : $"{best.kills} kills in the {best.aircraft}, {When(best.endedUtc)}{(best.died ? "" : ", made it home")}");
+            if (runs.Count == 0) { UIKit.Label(t, "No attempts among your last 50 sorties.", 15, UIKit.Muted); return; }
+            UIKit.Size(UIKit.Label(t, "PAST ATTEMPTS", 15, UIKit.Muted).gameObject, h: 24);
+            foreach (var r in Enumerable.Reverse(runs).Take(10))
+                KeyValue(t, $"{When(r.endedUtc)}   ·   {r.aircraft}", $"{r.kills} kills   ·   {r.seconds / 60f:0} min   ·   {(r.died ? "Lost" : "Returned")}" +
+                    (string.IsNullOrEmpty(r.result) ? "" : $"   ·   {r.result}"));
         }
 
         // ------------------------------------------------------------------ medals
@@ -785,6 +1079,27 @@ namespace PilotProfile
             int got = Unlocks.All.Count(d => S.UnlockedTier(d.Id) > 0);
             UIKit.Size(UIKit.Label(c, $"{got} of {Unlocks.All.Count(d => d.Tracked)} unlocked. Titles can be equipped once unlocked.", 16, UIKit.Muted).gameObject, h: 24);
             UIKit.Size(UIKit.Label(c, "Use SHOW to choose what's on your profile (up to 8 ribbons and 14 medals). If you choose none, your best are shown automatically.", 14, UIKit.Muted).gameObject, h: 22);
+            var fr = UIKit.Row(c, 44, 10);
+            fr.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            string[] filters = { "All", "Unlocked", "Locked", "Close" };
+            for (int i = 0; i < filters.Length; i++)
+            {
+                int k = i;
+                var b = UIKit.GameButton(fr, k == _medalFilter ? $"[ {filters[k]} ]" : filters[k], () => { _medalFilter = k; ShowTab(TabMedals); }, 190, 40);
+                if (k == 3) Tip.Add(b, "Not unlocked yet (or the next ribbon tier) and at least half way there.");
+            }
+            bool Keep(UnlockDef d)
+            {
+                int t = S.UnlockedTier(d.Id);
+                switch (_medalFilter)
+                {
+                    case 1: return t > 0;
+                    case 2: return t == 0;
+                    case 3: return NextFrac(d) >= 0.5f;
+                    default: return true;
+                }
+            }
+            int shownCount = 0;
             var sets = Card(c, "Medal sets   ·   each completed set unlocks a banner colour (hover for what's needed)");
             var sgrid = UIKit.Rect(sets, "Sets");
             var sg = sgrid.gameObject.AddComponent<GridLayoutGroup>();
@@ -805,13 +1120,15 @@ namespace PilotProfile
                                           (UnlockKind.Ribbon, "Combat"), (UnlockKind.Ribbon, "Weapons"), (UnlockKind.Ribbon, "Nuclear"), (UnlockKind.Ribbon, "Flight"),
                                           (UnlockKind.Ribbon, "Career") })
             {
-                var defs = Unlocks.All.Where(d => d.Tracked && d.Kind == group.Item1 && d.Category == group.Item2).ToList();
+                var defs = Unlocks.All.Where(d => d.Tracked && d.Kind == group.Item1 && d.Category == group.Item2 && Keep(d)).ToList();
                 if (defs.Count == 0) continue;
+                shownCount += defs.Count;
                 var head = group.Item1 == UnlockKind.Title ? $"{group.Item2} titles" : $"{group.Item2} ribbons";
                 var headCol = group.Item2 == "BDF" ? new Color(0.45f, 0.62f, 0.9f) : group.Item2 == "PALA" ? new Color(0.9f, 0.4f, 0.4f) : UIKit.Text;
                 UIKit.Size(UIKit.Label(c, head.ToUpperInvariant(), 20, headCol).gameObject, h: 34);
                 foreach (var d in defs) MedalRow(c, d);
             }
+            if (shownCount == 0) UIKit.Size(UIKit.Label(c, "Nothing matches this filter yet.", 16, UIKit.Muted).gameObject, h: 30);
         }
 
         void MedalRow(Transform c, UnlockDef d)
@@ -1193,6 +1510,19 @@ namespace PilotProfile
                 }
                 if (p.RankStyle.Value == "Custom") CustomRankEditor(card);
             }
+            {
+                var row = UIKit.Row(card, 40, 10);
+                row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+                var lbl = UIKit.Label(row, "Stat card style", 17, UIKit.Text);
+                lbl.raycastTarget = true;
+                Tip.Add(lbl, "Full: everything. Compact: smaller, without decorations. Aircraft: your best aircraft (or the logbook you have open).");
+                UIKit.Size(lbl.gameObject, flexW: 1);
+                foreach (var st in new[] { "Full", "Compact", "Aircraft" })
+                {
+                    string style = st;
+                    UIKit.GameButton(row, p.CardStyle.Value == style ? $"[ {style} ]" : style, () => { p.CardStyle.Value = style; ShowTab(TabCustomise); }, 190, 38);
+                }
+            }
             Toggle("Unlock pop-ups", p.ShowToasts, "Pop-ups for titles, ribbons, promotions, challenges and mastery.");
             Toggle("Personal record pop-ups", p.RecordPopups, "One pop-up at the end of a sortie listing the records you beat.");
             Toggle("Multi-kill pop-ups", p.MultiKillPopups, "Double kill, triple kill and so on.");
@@ -1302,6 +1632,9 @@ namespace PilotProfile
                 var stripes = idx >= 0 ? Events.Themes[idx].stripes : new[] { UIKit.Amber };
                 Tip.Add(UIKit.Ribbon(row, stripes, 1, 52, 17), $"{name}\n{(DateTime.TryParse(parts[0] + "-01", out var dt) ? dt.ToString("MMMM yyyy") : parts[0])}");
             }
+            int sd = Seasons.ThisSeasonDone(S, out var season);
+            UIKit.Size(UIKit.Label(card, $"Season ({season}): {sd} of 3 events finished. Finish all 3 months for the Full Season ribbon.", 14,
+                sd >= 3 ? UIKit.Good : UIKit.Muted).gameObject, h: 22);
         }
 
         // ------------------------------------------------------------------ flight map
@@ -1309,19 +1642,47 @@ namespace PilotProfile
         void FlightMapCard(Transform c, SortieRecord r)
         {
             var card = Card(c, $"Flight map   ·   {r.aircraft}   ·   {When(r.endedUtc)}", UIKit.Amber);
-            var pts = Pack.Decode(r.path);
-            var marks = Pack.Decode(r.marks);
-            if (pts.Count < 4) { UIKit.Label(card, "No path recorded for this sortie.", 16, UIKit.Muted); return; }
+            if (Pack.Decode(r.path).Count < 4) { UIKit.Label(card, "No path recorded for this sortie.", 16, UIKit.Muted); return; }
+            float step = DrawMap(card, new List<SortieRecord> { r }, 1100f, 520f, true, out bool hasMap);
+            UIKit.Label(card, $"Green: start   White: end   Amber: kill   Orange: damage   Red: lost   ·   grid {step / 10f:0} km   ·   north is up" +
+                (hasMap ? "" : "   ·   No terrain picture yet: it appears after your next flight on this map"), 13, UIKit.Muted);
+        }
+
+        /// <summary>The last recorded sorties on one map (the map of your latest one).</summary>
+        void AllMapCard(Transform c)
+        {
+            var withPath = S.recentSorties.Where(r => Pack.Decode(r.path).Count >= 4).ToList(); // oldest first
+            var card = Card(c, "All sorties map", UIKit.Amber);
+            if (withPath.Count == 0) { UIKit.Label(card, "No flight paths recorded yet. Turn on \"Record flight map\" in CUSTOMISE.", 16, UIKit.Muted); return; }
+            string key = withPath[withPath.Count - 1].map ?? "";
+            var same = withPath.Where(r => (r.map ?? "") == key).ToList();
+            float step = DrawMap(card, same, 1100f, 520f, false, out bool hasMap);
+            UIKit.Label(card, $"{same.Count} sorties on this map. Brighter lines are more recent.   Amber: kill   Red: lost   ·   grid {step / 10f:0} km   ·   north is up" +
+                (same.Count < withPath.Count ? "   ·   Sorties on other maps aren't shown" : ""), 13, UIKit.Muted);
+        }
+
+        /// <summary>Draws one or more sorties' paths over the terrain. Returns the grid step (100 m units).</summary>
+        float DrawMap(Transform card, List<SortieRecord> rs, float W, float H, bool single, out bool hasMap)
+        {
+            var all = new List<(List<short> p, List<short> m, SortieRecord r)>();
+            foreach (var s in rs)
+            {
+                var p = Pack.Decode(s.path);
+                if (p.Count >= 4) all.Add((p, Pack.Decode(s.marks), s));
+            }
+            hasMap = false;
+            if (all.Count == 0) return 100f;
+            var r = all[all.Count - 1].r;
 
             float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
-            for (int i = 0; i + 1 < pts.Count; i += 2)
-            {
-                minX = Math.Min(minX, pts[i]); maxX = Math.Max(maxX, pts[i]);
-                minZ = Math.Min(minZ, pts[i + 1]); maxZ = Math.Max(maxZ, pts[i + 1]);
-            }
+            foreach (var (pts, _, _) in all)
+                for (int i = 0; i + 1 < pts.Count; i += 2)
+                {
+                    minX = Math.Min(minX, pts[i]); maxX = Math.Max(maxX, pts[i]);
+                    minZ = Math.Min(minZ, pts[i + 1]); maxZ = Math.Max(maxZ, pts[i + 1]);
+                }
             float span = Math.Max(Math.Max(maxX - minX, maxZ - minZ), 50f) * 1.12f; // 100 m units, at least 5 km
             float cx = (minX + maxX) / 2f, cz = (minZ + maxZ) / 2f;
-            const float W = 1100f, H = 520f;
             float scale = Math.Min(W, H) / span;
 
             var area = UIKit.Box(card, "Map", new Color(0.07f, 0.09f, 0.11f, 1f));
@@ -1333,7 +1694,7 @@ namespace PilotProfile
             // Terrain background: the game's map picture, saved the first time you flew on that map.
             var me = S.maps.Find(m => m.key == r.map) ?? (string.IsNullOrEmpty(r.map) && S.maps.Count == 1 ? S.maps[0] : null); // older sorties: only one map known
             var tex = me == null ? null : MapCache.Get(me.key);
-            bool hasMap = tex != null;
+            hasMap = tex != null;
             if (hasMap)
             {
                 area.color = new Color(0.08f, 0.13f, 0.19f, 1f); // sea
@@ -1358,25 +1719,36 @@ namespace PilotProfile
             for (float gz = Mathf.Floor((cz - H / 2f / scale) / step) * step; gz <= cz + H / 2f / scale; gz += step)
                 Line(root, P(cx - W / scale, gz), P(cx + W / scale, gz), 1f, gridCol);
 
-            int n = pts.Count / 2, stride = Math.Max(1, n / 400);
-            Vector2 prev = P(pts[0], pts[1]);
-            for (int i = stride; i < n; i += stride)
+            for (int k = 0; k < all.Count; k++)
             {
-                var cur = P(pts[2 * i], pts[2 * i + 1]);
-                Line(root, prev, cur, 3f, new Color(0.35f, 0.75f, 1f, 0.9f));
-                prev = cur;
+                var (pts, marks, sr) = all[k];
+                float alpha = single ? 0.9f : 0.25f + 0.65f * (k + 1) / all.Count; // newest brightest
+                float width = single ? 3f : 2f;
+                var lineCol = new Color(0.35f, 0.75f, 1f, alpha);
+                int n = pts.Count / 2, stride = Math.Max(1, n / (single ? 400 : 150));
+                Vector2 prev = P(pts[0], pts[1]);
+                for (int i = stride; i < n; i += stride)
+                {
+                    var cur = P(pts[2 * i], pts[2 * i + 1]);
+                    Line(root, prev, cur, width, lineCol);
+                    prev = cur;
+                }
+                var last = P(pts[2 * (n - 1)], pts[2 * (n - 1) + 1]);
+                Line(root, prev, last, width, lineCol);
+                if (single)
+                {
+                    Dot(root, P(pts[0], pts[1]), 14f, UIKit.Good, "Start");
+                    Dot(root, last, 14f, Color.white, "End");
+                }
+                string who = single ? "" : $"\n{sr.aircraft}, {When(sr.endedUtc)}";
+                for (int i = 0; i + 2 < marks.Count; i += 3)
+                {
+                    if (!single && marks[i] != 1 && marks[i] != 2) continue; // damage marks would clutter the combined map
+                    var (col, what) = marks[i] == 1 ? (UIKit.Amber, "Kill") : marks[i] == 2 ? (UIKit.Bad, "Lost here") : (new Color(1f, 0.55f, 0.2f), "Took damage");
+                    Dot(root, P(marks[i + 1], marks[i + 2]), marks[i] == 2 ? (single ? 16f : 13f) : (single ? 11f : 9f), col, what + who);
+                }
             }
-            var last = P(pts[2 * (n - 1)], pts[2 * (n - 1) + 1]);
-            Line(root, prev, last, 3f, new Color(0.35f, 0.75f, 1f, 0.9f));
-            Dot(root, P(pts[0], pts[1]), 14f, UIKit.Good, "Start");
-            Dot(root, last, 14f, Color.white, "End");
-            for (int i = 0; i + 2 < marks.Count; i += 3)
-            {
-                var (col, what) = marks[i] == 1 ? (UIKit.Amber, "Kill") : marks[i] == 2 ? (UIKit.Bad, "Lost here") : (new Color(1f, 0.55f, 0.2f), "Took damage");
-                Dot(root, P(marks[i + 1], marks[i + 2]), marks[i] == 2 ? 16f : 11f, col, what);
-            }
-            UIKit.Label(card, $"Green: start   White: end   Amber: kill   Orange: damage   Red: lost   ·   grid {step / 10f:0} km   ·   north is up" +
-                (hasMap ? "" : "   ·   No terrain picture yet: it appears after your next flight on this map"), 13, UIKit.Muted);
+            return step;
         }
 
         static void Line(RectTransform parent, Vector2 a, Vector2 b, float width, Color col)

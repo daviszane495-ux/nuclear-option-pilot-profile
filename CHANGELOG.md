@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.2
+- Copying a card to the clipboard now uses the Windows clipboard directly instead of a
+  hidden PowerShell window, so antivirus has nothing to flag.
+- Aircraft logbook: LOGBOOK on any aircraft card opens its own page with sorties, K/D,
+  kills per hour, survival, mastery, kills by every weapon, your best recent sortie (with its
+  map) and your last 10 sorties in it.
+- "Closest to unlocking" on OVERVIEW: the 3 titles or ribbon tiers you're nearest to.
+- Trends on OVERVIEW: this month so far against last month for K/D, kills per hour,
+  survival rate and sorties.
+- All sorties map (LOG tab): your last recorded sorties on one map, with kills and losses.
+- Sortie cards: CARD in the LOG sortie log saves a picture of that sortie (with its map) to
+  Downloads and copies it to the clipboard.
+- Mission history (RECORDS tab): HISTORY on a mission shows its win rate, best run and past
+  attempts.
+- Stat card styles (CUSTOMISE > Settings): Full, Compact or Aircraft. The logbook also has an
+  aircraft stat card button.
+- New Full Season ribbon: finish every monthly event in a season (Jan to Mar, Apr to Jun,
+  Jul to Sep, Oct to Dec). Season progress is shown on the monthly event card.
+- MEDALS filter: All, Unlocked, Locked, or Close (at least half way to the next unlock).
+- Card preview: every card (stat, aircraft and sortie) is shown first, with DOWNLOAD and
+  CANCEL. The stat card preview can also switch between Full, Compact and Aircraft.
+
 ## 1.5.1
 - Wording, capitalisation and punctuation tidied up across the whole profile: for example
   "Mastery 2", "Favourite:", "Best", "Level 4" and "Max level".

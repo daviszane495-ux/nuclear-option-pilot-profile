@@ -401,6 +401,8 @@ namespace PilotProfile
             R("Career", "daily_grind", "Daily Grind", "Daily challenges completed", new[] { Sky, Gold, Sky }, s => s.dailyDone, Tr(1, 7, 30, 100, 250));
             R("Career", "habit_forming", "Habit Forming", "Daily challenges in a row (days)", new[] { Gold, Sky, White, Sky, Gold }, s => s.bestDailyStreak, Tr(3, 7, 14, 30, 60));
             R("Career", "event_veteran", "Event Veteran", "Monthly events completed", new[] { Gold, PalaRed, Navy, PalaRed, Gold }, s => s.eventBadges.Count, Tr(1, 3, 6, 12, 24));
+            R("Career", "full_season", "Full Season", "Seasons with every monthly event finished (Jan to Mar, Apr to Jun, Jul to Sep, Oct to Dec)",
+                new[] { Navy, Gold, White, Gold, Navy }, s => Seasons.Full(s), Tr(1, 2, 4, 8, 12));
             R("Combat", "payback", "Payback", "Kills of your nemesis aircraft type", new[] { PalaRed, Black, Gold, Black, PalaRed }, s => s.revengeKills, Tr(1, 10, 25, 50, 100));
             return l;
         }
