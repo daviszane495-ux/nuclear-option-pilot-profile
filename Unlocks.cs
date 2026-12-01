@@ -9,7 +9,7 @@ namespace PilotProfile
 
     /// <summary>
     /// One title or ribbon. Progress is in display units (kills, hours, km, Mach, kt), so
-    /// the tier thresholds read naturally. Untracked unlocks (none since v1.1) show a "coming soon" counter.
+    /// the tier thresholds read naturally. Untracked unlocks are hidden from the MEDALS tab.
     /// </summary>
     public sealed class UnlockDef
     {
@@ -381,7 +381,7 @@ namespace PilotProfile
             R("Weapons", "gunfighter", "Gunfighter", "Gun kills", new[] { Rust, Gold, Rust }, s => Kind(s, "gun"), Tr(5, 25, 100, 250, 500));
             R("Weapons", "bombardier", "Bombardier", "Bomb kills", new[] { Black, Rust, Gold, Rust, Black }, s => Kind(s, "bomb"), Tr(10, 50, 250, 1000, 2500));
             R("Weapons", "long_shot", "Long Shot", "Longest kill (km)", new[] { Navy, Teal, Navy }, s => s.longestKillKm, Tr(10, 25, 50, 80, 120), "km");
-            R("Weapons", "marksman", "Marksman", "Missile/bomb accuracy % (min. 50 launched)", new[] { White, Black, Gold, Black, White },
+            R("Weapons", "marksman", "Marksman", "Missile and bomb accuracy (%), at least 50 launched", new[] { White, Black, Gold, Black, White },
                 s => { int f = 0, h = 0; foreach (var w in s.weapons) if (w.kind != "gun") { f += w.fired; h += w.hits; } return f < 50 ? 0 : 100f * h / f; }, Tr(40, 50, 60, 70, 80), "%");
 
             R("Career", "versatility", "Versatility", "Different aircraft types flown", new[] { Teal, Gold, Teal }, s => s.aircraft.Count, Tr(2, 4, 6, 8, 10));

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.1
+- Wording, capitalisation and punctuation tidied up across the whole profile: for example
+  "Mastery 2", "Favourite:", "Best", "Level 4" and "Max level".
+- All buttons are now upper case, like the game's own menu.
+- One separator style everywhere, and plainer wording instead of "=" shorthand.
+- Removed old "tracked from v1.x" notes.
+- The prestige text names your actual first rank (RAF, Royal Navy or custom).
+- The stat card is now only as tall as its content, so there's no empty band at the bottom.
+- "Speed Week" monthly event renamed to "Speed Month". "Crash / other" deaths are now
+  "Crash or other" (old counts are merged).
+- Release also includes a flat `PilotProfile.zip` for NOMM (Nuclear Option Mod Manager).
+
 ## 1.5.0
 - Royal Navy rank names: Midshipman up to Admiral. Switch between RAF and Royal Navy in
   CUSTOMISE > Settings > Rank names (or `RankStyle` in the config). Your rank points and

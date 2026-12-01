@@ -4,7 +4,7 @@ A career profile mod for **Nuclear Option**. It keeps your stats across every se
 adds a **PROFILE** screen to the main menu, and gives you titles, ribbons and medals
 to unlock.
 
-**Latest version: [1.5.0](../../releases/latest)**. Download the zip from the release page.
+**Latest version: [1.5.1](../../releases/latest)**. Download the zip from the release page.
 
 ## What's new in 1.5
 - **Rank names:** RAF, Royal Navy or your own **custom ranks**, typed in game (2 to 20 ranks).

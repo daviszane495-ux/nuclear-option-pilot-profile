@@ -18,7 +18,7 @@ namespace PilotProfile
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.nomgen.pilotprofile";
-        public const string Version = "1.5.0";
+        public const string Version = "1.5.1";
         private const float MaxPlausibleSpeed = 1500f; // m/s; ignore teleports/physics spikes
         private const float MetresPerSecondAtMach1 = 340.3f;
 
@@ -84,7 +84,7 @@ namespace PilotProfile
                     new AcceptableValueList<string>(Unlocks.RankStyles)));
             CustomRanks = Config.Bind("General", "CustomRanks",
                 Unlocks.DefaultCustomRanks,
-                "Your own 10 rank names, lowest first, separated by commas. Used when RankStyle = Custom. " +
+                "Your own rank names (2 to 20), lowest first, separated by commas. Used when RankStyle = Custom. " +
                 "Easiest to edit in game: PROFILE > CUSTOMISE > Settings. " +
                 "Empty or missing names use the RAF name for that step.");
             NightStart = Config.Bind("Night", "NightStartsHour", 19.5f, "Mission time of day (hours) after which it counts as night.");
@@ -160,7 +160,7 @@ namespace PilotProfile
 
             if (_multi >= 2 && Time.time - _lastKill >= 8f)
             {
-                if (MultiKillPopups.Value) ShowMessage(_multi switch { 2 => "Double kill", 3 => "Triple kill", 4 => "Quad kill", _ => $"{_multi}x multi-kill" });
+                if (MultiKillPopups.Value) ShowMessage(_multi switch { 2 => "Double kill", 3 => "Triple kill", 4 => "Quad kill", _ => $"Multi-kill: {_multi} kills" });
                 _multi = 0;
             }
             _evalTimer += Time.unscaledDeltaTime;
@@ -398,7 +398,7 @@ namespace PilotProfile
         /// <summary>What killed us, from the killer unit's class. No killer (or ourselves) = crash.</summary>
         private static string DeathCause(PersistentID killer, PersistentID killed)
         {
-            if (killer.Equals(killed) || !UnitRegistry.TryGetPersistentUnit(killer, out var pu) || pu == null) return "Crash / other";
+            if (killer.Equals(killed) || !UnitRegistry.TryGetPersistentUnit(killer, out var pu) || pu == null) return "Crash or other";
             try
             {
                 var u = pu.unit;
@@ -553,7 +553,7 @@ namespace PilotProfile
             {
                 s.records = Records.Beaten(Stats, _recSnap);
                 if (s.records.Count > 0 && RecordPopups.Value)
-                    ShowMessage((s.records.Count == 1 ? "New personal record\n" : "New personal records\n") + string.Join("  ·  ", s.records.Take(3)));
+                    ShowMessage((s.records.Count == 1 ? "New personal record\n" : "New personal records\n") + string.Join("   ·   ", s.records.Take(3)));
             }
             _recSnap = null;
             _haveLocal = false;
@@ -695,7 +695,7 @@ namespace PilotProfile
             if (_reportRect.width == 0) _reportRect = new Rect((Screen.width - 460) / 2f, Screen.height * 0.18f, 460, 10);
             _reportRect = GUILayout.Window(0x5052_4F47, _reportRect, id =>
             {
-                GUILayout.Label($"<b>{r.aircraft}</b>{(string.IsNullOrEmpty(r.side) ? "" : $"  ·  {r.side}")}{(string.IsNullOrEmpty(r.mission) ? "" : $"  ·  {r.mission}")}");
+                GUILayout.Label($"<b>{r.aircraft}</b>{(string.IsNullOrEmpty(r.side) ? "" : $"   ·   {r.side}")}{(string.IsNullOrEmpty(r.mission) ? "" : $"   ·   {r.mission}")}");
                 if (!string.IsNullOrEmpty(r.result)) Row("Result", r.result);
                 Row("Outcome", r.died ? "Shot down / lost" : "Survived");
                 Row("Kills", r.kills + (r.nukeKills > 0 ? $"  ({r.nukeKills} by nuke)" : ""));

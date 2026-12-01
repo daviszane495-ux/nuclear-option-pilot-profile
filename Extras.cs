@@ -53,7 +53,7 @@ namespace PilotProfile
             ("Iron Rain", new[] { "ground", "bomb", "tanks", "aa", "bigsortie" }, Cols("8A4B2A", "1C1C1C", "8A4B2A")),
             ("Sea Control", new[] { "ships", "carrier", "missile", "longkill", "survive" }, Cols("1E3557", "2E8A80", "1E3557")),
             ("Wild Weasel", new[] { "aa", "missile", "low", "clean", "ground" }, Cols("E0A030", "1C1C1C", "E0A030")),
-            ("Speed Week", new[] { "supersonic", "km", "air", "longkill", "multi" }, Cols("E8E8E8", "5AA7D6", "E8E8E8")),
+            ("Speed Month", new[] { "supersonic", "km", "air", "longkill", "multi" }, Cols("E8E8E8", "5AA7D6", "E8E8E8")),
             ("Night Ops", new[] { "night", "low", "survive", "ground", "air" }, Cols("1C1C1C", "5AA7D6", "1C1C1C")),
             ("Atomic Summer", new[] { "nukekills", "bigsortie", "ground", "ships", "wins" }, Cols("E0A030", "4F8A3A", "E0A030")),
             ("Treetop", new[] { "low", "gun", "helis", "tanks", "clean" }, Cols("4F8A3A", "5AA7D6", "4F8A3A")),

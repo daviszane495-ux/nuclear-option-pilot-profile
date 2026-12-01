@@ -18,3 +18,16 @@ tar.exe -a -cf $zip -C $stage BepInEx
 if ($LASTEXITCODE -ne 0) { throw "zip failed" }
 Remove-Item $stage -Recurse -Force
 Write-Host "Packaged $zip"
+
+# Flat zip for NOMM (Nuclear Option Mod Manager): it unpacks each mod into BepInEx/plugins/<id>/ itself,
+# so the files sit at the top of the archive. Same name every release (NOMNOM releaseAssetName).
+$flat = Join-Path "dist" "flat"
+Remove-Item $flat -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $flat | Out-Null
+Copy-Item "bin/Release/netstandard2.1/PilotProfile.dll", "README.md", "LICENSE", "CHANGELOG.md" $flat
+$nomm = Join-Path "dist" "PilotProfile.zip"
+Remove-Item $nomm -ErrorAction SilentlyContinue
+tar.exe -a -cf $nomm -C $flat PilotProfile.dll README.md LICENSE CHANGELOG.md
+if ($LASTEXITCODE -ne 0) { throw "NOMM zip failed" }
+Remove-Item $flat -Recurse -Force
+Write-Host "Packaged $nomm (for NOMM)"

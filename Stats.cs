@@ -415,6 +415,14 @@ namespace PilotProfile
                 s.displayedMedals ??= new List<string>();
                 s.motto ??= ""; s.callsign ??= ""; s.lastRecapWeek ??= "";
                 s.deathsByCause ??= new List<CountEntry>();
+                // 1.5.1 renamed "Crash / other": merge old counts so "How you died" keeps one row.
+                var oldCrash = s.deathsByCause.Find(e => e.key == "Crash / other");
+                if (oldCrash != null)
+                {
+                    var newCrash = s.deathsByCause.Find(e => e.key == "Crash or other");
+                    if (newCrash != null) { newCrash.count += oldCrash.count; s.deathsByCause.Remove(oldCrash); }
+                    else oldCrash.key = "Crash or other";
+                }
                 s.days ??= new List<DayStat>();
                 s.challenges ??= new List<ChallengeState>();
                 s.challengeWeek ??= "";

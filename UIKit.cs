@@ -116,6 +116,7 @@ namespace PilotProfile
         /// <summary>Clone the game's menu button: same sprite, font, hover tint and sound.</summary>
         public static Button GameButton(Transform parent, string text, UnityAction onClick, float width, float height)
         {
+            text = (text ?? "").ToUpperInvariant(); // match the game's own menu buttons
             Button b;
             // The game's button template ignores scroll clipping (it draws over the header
             // when scrolled), so buttons inside a scroll view are built plain.

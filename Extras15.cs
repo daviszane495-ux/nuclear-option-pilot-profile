@@ -42,7 +42,7 @@ namespace PilotProfile
                 if (!t.StartsWith("{")) { e.detail = "damaged, can't be loaded"; return e; }
                 var j = JObject.Parse(t);
                 int kills = ((int?)j["killsAircraft"] ?? 0) + ((int?)j["killsVehicle"] ?? 0) + ((int?)j["killsBuilding"] ?? 0) + ((int?)j["killsShip"] ?? 0);
-                e.detail = $"{(int?)j["sorties"] ?? 0} sorties   ·   {kills} kills   ·   {((float?)j["flightSeconds"] ?? 0f) / 3600f:0.0} h   ·   saved {File.GetLastWriteTime(f):d MMM HH:mm}";
+                e.detail = $"{(int?)j["sorties"] ?? 0} sorties   ·   {kills} kills   ·   {((float?)j["flightSeconds"] ?? 0f) / 3600f:0.0} h   ·   Saved {File.GetLastWriteTime(f):d MMM HH:mm}";
                 e.ok = true;
             }
             catch { e.detail = "damaged, can't be loaded"; }

@@ -176,7 +176,7 @@ namespace PilotProfile
             ProgressBar(rankRow, prog, 160, 8);
             UIKit.Size(UIKit.Label(rankRow, progText, 14, UIKit.Muted).gameObject, h: 26);
             Tip.Add(rankLine, rank + 1 < Unlocks.Ranks.Length
-                ? $"{pts} rank points. {Unlocks.Ranks[rank + 1].name} at {Unlocks.Ranks[rank + 1].points}.\nEarn titles and ribbon tiers to rank up."
+                ? $"{pts} rank points. {Unlocks.Ranks[rank + 1].name} at {Unlocks.Ranks[rank + 1].points}.\nEarn titles, ribbons, challenges and mastery to rank up."
                 : $"{pts} rank points. Highest rank reached: you can prestige in CUSTOMISE.");
             if (!string.IsNullOrEmpty(S.motto))
                 UIKit.Size(UIKit.Label(info, $"<i>\"{S.motto}\"</i>", 16, UIKit.Text).gameObject, h: 22);
@@ -202,13 +202,13 @@ namespace PilotProfile
             foreach (var d in medals)
                 Tip.Add(UIKit.Medal(deco, Unlocks.MedalStripes(d), Unlocks.MedalMetal(d), Unlocks.MedalGlyph(d), 34, true), $"{d.Name}\n{d.Description}");
             if (best.Count == 0 && medals.Count == 0)
-                UIKit.Size(UIKit.Label(deco, "Earn ribbons and medals in the Medals tab.", 15, UIKit.Muted).gameObject, w: 420);
+                UIKit.Size(UIKit.Label(deco, "Earn ribbons and medals in the MEDALS tab.", 15, UIKit.Muted).gameObject, w: 420);
             else if (medals.Count == 0)
                 UIKit.Size(UIKit.Label(deco, "Unlock titles to fill your medal case.", 15, UIKit.Muted).gameObject, w: 380);
 
             var fav = S.aircraft.OrderByDescending(a => a.seconds).FirstOrDefault();
             UIKit.Size(UIKit.Label(info, $"{S.sorties} sorties   ·   {S.flightSeconds / 3600f:0.0} h flown" +
-                (fav != null ? $"   ·   favourite: {fav.name}" : ""), 16, UIKit.Muted).gameObject, h: 24);
+                (fav != null ? $"   ·   Favourite: {fav.name}" : ""), 16, UIKit.Muted).gameObject, h: 24);
 
             var right = UIKit.Rect(_header, "Right");
             UIKit.Layout<VerticalLayoutGroup>(right.gameObject, 8);
@@ -246,7 +246,7 @@ namespace PilotProfile
                 $"**{PilotName()}**{(string.IsNullOrEmpty(S.callsign) ? "" : $" \"{S.callsign}\"")}, {Unlocks.RankLabel(S)} · {Unlocks.TitleName(S)}",
                 $"{S.TotalKills:N0} kills · K/D {kd} · {S.sorties:N0} sorties · {S.flightSeconds / 3600f:0.0} h flown · {S.nukes:N0} nukes",
             };
-            if (best != null) lines.Add($"Best aircraft: {best.name} (mastery {best.Mastery}{(Unlocks.MasteryBadge(best.Mastery) == "" ? "" : ", " + Unlocks.MasteryBadge(best.Mastery).ToLowerInvariant())})");
+            if (best != null) lines.Add($"Best aircraft: {best.name} (Mastery {best.Mastery}{(Unlocks.MasteryBadge(best.Mastery) == "" ? "" : ", " + Unlocks.MasteryBadge(best.Mastery).ToLowerInvariant())})");
             lines.Add($"{Unlocks.All.Count(d => S.UnlockedTier(d.Id) > 0)} unlocks · {S.challengesDone} weekly challenges · {S.eventBadges.Count} event badges");
             lines.Add("Pilot Profile for Nuclear Option");
             GUIUtility.systemCopyBuffer = string.Join("\n", lines);
@@ -288,8 +288,7 @@ namespace PilotProfile
                 Destroy(crop);
                 Plugin.Log($"Stat card saved to {file}");
                 bool copied = CardOutput.CopyImage(file);
-                Plugin.Instance.ShowMessage($"Stat card saved to Downloads: {System.IO.Path.GetFileName(file)}" +
-                    (copied ? "\nAlso copied to the clipboard: paste it into Discord" : ""));
+                Plugin.Instance.ShowMessage(copied ? "Stat card saved to Downloads and copied to the clipboard" : "Stat card saved to Downloads");
             }
             catch (Exception e) { Plugin.Instance.ShowMessage($"Couldn't save the stat card: {e.Message}"); }
             Destroy(card.gameObject);
@@ -306,6 +305,8 @@ namespace PilotProfile
             card.SetAsLastSibling();
             var v = UIKit.Layout<VerticalLayoutGroup>(card.gameObject, 18, 36);
             v.childForceExpandHeight = false;
+            // Height follows the content, so there's no empty band at the bottom.
+            card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var top = UIKit.Row(card, 230, 30);
             top.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
@@ -328,7 +329,7 @@ namespace PilotProfile
             UIKit.Size(UIKit.Label(cr, $"{Unlocks.RankLabel(S).ToUpperInvariant()}   ·   {Unlocks.TitleName(S).ToUpperInvariant()}", 26, UIKit.Amber).gameObject, h: 32, flexW: 1);
             var ace = S.aircraft.OrderByDescending(a => a.Xp).FirstOrDefault();
             if (ace != null)
-                UIKit.Size(UIKit.Label(info, $"Best aircraft: {ace.name}   ·   mastery {ace.Mastery}" +
+                UIKit.Size(UIKit.Label(info, $"Best aircraft: {ace.name}   ·   Mastery {ace.Mastery}" +
                     (Unlocks.MasteryBadge(ace.Mastery) == "" ? "" : $"   ·   {Unlocks.MasteryBadge(ace.Mastery)}"), 20, Unlocks.MasteryColor(Math.Max(3, ace.Mastery))).gameObject, h: 26);
             if (!string.IsNullOrEmpty(S.motto)) UIKit.Size(UIKit.Label(info, $"<i>\"{S.motto}\"</i>", 22, UIKit.Text).gameObject, h: 28);
 
@@ -367,7 +368,7 @@ namespace PilotProfile
 
             var foot = UIKit.Row(card, 30, 10);
             UIKit.Size(UIKit.Label(foot, $"{S.sorties} sorties   ·   {S.flightSeconds / 3600f:0.0} h flown   ·   {Unlocks.RankPoints(S)} rank points", 18, UIKit.Text).gameObject, flexW: 1);
-            UIKit.Size(UIKit.Label(foot, "PILOT PROFILE  ·  NUCLEAR OPTION", 18, UIKit.Muted, TextAnchor.MiddleRight).gameObject, flexW: 1);
+            UIKit.Size(UIKit.Label(foot, "PILOT PROFILE   ·   NUCLEAR OPTION", 18, UIKit.Muted, TextAnchor.MiddleRight).gameObject, flexW: 1);
             return card;
         }
 
@@ -475,7 +476,7 @@ namespace PilotProfile
                 Tip.Add(b, $"{r.aircraft}{(string.IsNullOrEmpty(r.side) ? "" : " for " + r.side)}\n{r.kills} kills, {r.seconds / 60f:0} min in the air, {(r.died ? "lost" : "returned")}" +
                     (DateTime.TryParse(r.endedUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out var when) ? $"\n{when.ToLocalTime():d MMM HH:mm}" : ""));
                 UIKit.Layout<VerticalLayoutGroup>(b.gameObject, 0, 4);
-                UIKit.Label(b.transform, $"{r.kills} K", 20, UIKit.Text, TextAnchor.MiddleCenter);
+                UIKit.Label(b.transform, $"{r.kills} {(r.kills == 1 ? "kill" : "kills")}", 16, UIKit.Text, TextAnchor.MiddleCenter);
                 UIKit.Label(b.transform, Short(r.aircraft), 12, UIKit.Text, TextAnchor.MiddleCenter);
             }
             UIKit.Label(recent, "Green: returned with kills   Grey: returned   Red: lost", 13, UIKit.Muted);
@@ -526,7 +527,7 @@ namespace PilotProfile
                     brow.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
                     var chip = UIKit.Box(brow, "Badge", Unlocks.MasteryColor(a.Mastery));
                     UIKit.Size(chip.gameObject, a.Mastery >= 10 ? 300 : 170, 26);
-                    var t = UIKit.Label(chip.transform, badge.ToUpperInvariant() + (a.Mastery >= 10 ? "  ·  TITLE UNLOCKED" : ""), 15, new Color(0.08f, 0.08f, 0.09f), TextAnchor.MiddleCenter);
+                    var t = UIKit.Label(chip.transform, badge.ToUpperInvariant() + (a.Mastery >= 10 ? "   ·   TITLE UNLOCKED" : ""), 15, new Color(0.08f, 0.08f, 0.09f), TextAnchor.MiddleCenter);
                     UIKit.Stretch(t.rectTransform);
                 }
             }
@@ -562,7 +563,7 @@ namespace PilotProfile
             Tiles(c, ("Kill streak", $"{S.killStreak}", UIKit.Amber), ("Best streak", $"{S.bestKillStreak}", UIKit.Amber),
                      ("Best multi-kill", S.bestMultiKill <= 1 ? "-" : $"{S.bestMultiKill}x", UIKit.Text),
                      ("Sorties survived", S.sortiesSurvived.ToString("N0"), UIKit.Text));
-            UIKit.Size(UIKit.Label(c, "Kill streak = kills since your last death. Multi-kill = kills less than 8 s apart. Tracked from v1.3.", 14, UIKit.Muted).gameObject, h: 22);
+            UIKit.Size(UIKit.Label(c, "Kill streak: kills since your last death. Multi-kill: kills less than 8 s apart. Older sorties aren't included.", 14, UIKit.Muted).gameObject, h: 22);
 
             var last = Enumerable.Range(0, 30).Select(i => DateTime.Now.Date.AddDays(i - 29)).ToList();
             DayStat For(DateTime d) => S.days.Find(x => x.date == d.ToString("yyyy-MM-dd")) ?? new DayStat();
@@ -585,7 +586,7 @@ namespace PilotProfile
 
             var dc = Card(c, "How you died");
             var causes = S.deathsByCause.OrderByDescending(e => e.count).ToList();
-            if (causes.Count == 0) UIKit.Label(dc, "No deaths recorded yet (causes tracked from v1.3).", 16, UIKit.Muted);
+            if (causes.Count == 0) UIKit.Label(dc, "No deaths recorded yet.", 16, UIKit.Muted);
             int dmax = causes.Count > 0 ? causes[0].count : 1;
             foreach (var e in causes) BarRow(dc, e.key, e.count.ToString("N0"), (float)e.count / dmax, UIKit.Bad, 220);
 
@@ -645,7 +646,7 @@ namespace PilotProfile
                 BarRow(daily, Challenges.Describe(S.daily), S.daily.done ? "DONE" : $"{dp:0.#} / {S.daily.target:0.#}{du}",
                     S.daily.done ? 1f : dp / Math.Max(0.01f, S.daily.target), S.daily.done ? UIKit.Good : UIKit.Amber, 420, 220);
             }
-            UIKit.Label(daily, $"Streak {S.dailyStreak} day{(S.dailyStreak == 1 ? "" : "s")}   ·   best {S.bestDailyStreak}   ·   {S.dailyDone} completed all time", 13, UIKit.Muted);
+            UIKit.Label(daily, $"Streak {S.dailyStreak} day{(S.dailyStreak == 1 ? "" : "s")}   ·   Best {S.bestDailyStreak}   ·   {S.dailyDone} completed all time", 13, UIKit.Muted);
 
             EventCard(c);
             var card = Card(c, "This week's challenges", UIKit.Amber);
@@ -667,7 +668,7 @@ namespace PilotProfile
             foreach (var a in S.aircraft.OrderByDescending(a => a.Xp))
             {
                 var (lvl, xp, lo, hi, max) = MasteryInfo(a);
-                BarRow(m, $"{a.name}   ·   level {lvl}", max ? $"{xp:N0} XP   ·   MAX" : $"{xp:N0} XP   ·   {hi - xp:N0} to level {lvl + 1}",
+                BarRow(m, $"{a.name}   ·   Level {lvl}", max ? $"{xp:N0} XP   ·   Max level" : $"{xp:N0} XP   ·   {hi - xp:N0} to Level {lvl + 1}",
                     max ? 1f : (float)(xp - lo) / Math.Max(1, hi - lo), Unlocks.MasteryColor(lvl), 320, 320);
                 if (lvl >= 10)
                 {
@@ -702,7 +703,7 @@ namespace PilotProfile
                      ("Gun kills", Kills("gun").ToString("N0"), UIKit.Text),
                      ("Accuracy", fired == 0 ? "-" : $"{100f * hits / fired:0}%", UIKit.Amber));
             UIKit.Size(UIKit.Label(c, "Accuracy counts missiles and bombs that damaged something, out of those launched. Guns show hits only. " +
-                "Weapon stats start from v1.1; earlier kills are not split by weapon.", 14, UIKit.Muted).gameObject, h: 40);
+                "Older kills aren't split by weapon.", 14, UIKit.Muted).gameObject, h: 40);
             if (ws.Count == 0) { UIKit.Label(c, "Fire something to start your weapon record.", 18, UIKit.Muted); return; }
             var card = Card(c, "By weapon");
             int max = Math.Max(1, ws.Max(w => w.kills));
@@ -710,7 +711,7 @@ namespace PilotProfile
             {
                 string detail = w.kind == "gun" ? $"{w.kills} kills   ·   {w.hits:N0} hits"
                     : $"{w.kills} kills   ·   {w.fired} fired   ·   {(w.fired == 0 ? "-" : $"{100f * w.hits / w.fired:0}%")} hit";
-                if (w.longestKillKm > 0) detail += $"   ·   longest {w.longestKillKm:0.0} km";
+                if (w.longestKillKm > 0) detail += $"   ·   Longest {w.longestKillKm:0.0} km";
                 BarRow(card, w.name, detail, (float)w.kills / max, w.kind == "gun" ? UIKit.Muted : UIKit.Amber, 300, 620);
             }
         }
@@ -735,7 +736,7 @@ namespace PilotProfile
             KeyValue(more, "Night flying", $"{S.nightSeconds / 3600f:0.0} h   ·   {S.killsNight:N0} kills at night");
             KeyValue(more, "Low flying (under 30 m)", $"{S.lowSeconds / 60f:0} min");
             KeyValue(more, "Kills without taking damage", S.untouchableKills.ToString("N0"));
-            KeyValue(more, "First strikes  ·  nuke kills  ·  mutual nukes", $"{S.firstStrikes}  ·  {S.nukeKills:N0}  ·  {S.mutuallyAssured}");
+            KeyValue(more, "First strikes   ·   nuke kills   ·   mutual nukes", $"{S.firstStrikes}   ·   {S.nukeKills:N0}   ·   {S.mutuallyAssured}");
             if (S.teamkills > 0) KeyValue(pb, "Teamkills", S.teamkills.ToString("N0"));
 
             var sides = Card(c, "Service by faction");
@@ -759,16 +760,16 @@ namespace PilotProfile
             }
 
             var feed = Card(c, "Recent kills");
-            if (S.killFeed.Count == 0) UIKit.Label(feed, "No kills recorded yet (recorded from v1.2).", 16, UIKit.Muted);
+            if (S.killFeed.Count == 0) UIKit.Label(feed, "No kills recorded yet.", 16, UIKit.Muted);
             foreach (var k in Enumerable.Reverse(S.killFeed))
                 KeyValue(feed, $"{k.target}  with {k.weapon}", $"{(k.km > 0 ? $"{k.km:0.0} km   ·   " : "")}{k.aircraft}   ·   {When(k.utc)}");
 
             var mb = Card(c, "Missions");
-            if (S.missions.Count == 0) UIKit.Label(mb, "No missions recorded yet (recorded from v1.2).", 16, UIKit.Muted);
+            if (S.missions.Count == 0) UIKit.Label(mb, "No missions recorded yet.", 16, UIKit.Muted);
             foreach (var m in S.missions.OrderByDescending(m => m.plays).Take(15))
                 KeyValue(mb, m.mission, $"{m.plays} sorties   ·   {m.wins} wins ({(m.plays == 0 ? 0 : 100 * m.wins / m.plays)}%)   ·   " +
-                    $"{m.kills} kills   ·   {m.deaths} deaths   ·   best {m.bestKills}" +
-                    (string.IsNullOrEmpty(m.lastResult) ? "" : $"   ·   last: {m.lastResult}"));
+                    $"{m.kills} kills   ·   {m.deaths} deaths   ·   Best {m.bestKills}" +
+                    (string.IsNullOrEmpty(m.lastResult) ? "" : $"   ·   Last: {m.lastResult}"));
 
             var most = Card(c, "Most destroyed");
             var top = S.killsByUnit.OrderByDescending(e => e.count).Take(10).ToList();
@@ -782,8 +783,8 @@ namespace PilotProfile
         void Medals(Transform c)
         {
             int got = Unlocks.All.Count(d => S.UnlockedTier(d.Id) > 0);
-            UIKit.Size(UIKit.Label(c, $"{got} of {Unlocks.All.Count} unlocked. Titles can be equipped once unlocked.", 16, UIKit.Muted).gameObject, h: 24);
-            UIKit.Size(UIKit.Label(c, "Use SHOW to choose what's on your profile (up to 8 ribbons and 14 medals). Nothing chosen = your best are shown automatically.", 14, UIKit.Muted).gameObject, h: 22);
+            UIKit.Size(UIKit.Label(c, $"{got} of {Unlocks.All.Count(d => d.Tracked)} unlocked. Titles can be equipped once unlocked.", 16, UIKit.Muted).gameObject, h: 24);
+            UIKit.Size(UIKit.Label(c, "Use SHOW to choose what's on your profile (up to 8 ribbons and 14 medals). If you choose none, your best are shown automatically.", 14, UIKit.Muted).gameObject, h: 22);
             var sets = Card(c, "Medal sets   ·   each completed set unlocks a banner colour (hover for what's needed)");
             var sgrid = UIKit.Rect(sets, "Sets");
             var sg = sgrid.gameObject.AddComponent<GridLayoutGroup>();
@@ -804,7 +805,7 @@ namespace PilotProfile
                                           (UnlockKind.Ribbon, "Combat"), (UnlockKind.Ribbon, "Weapons"), (UnlockKind.Ribbon, "Nuclear"), (UnlockKind.Ribbon, "Flight"),
                                           (UnlockKind.Ribbon, "Career") })
             {
-                var defs = Unlocks.All.Where(d => d.Kind == group.Item1 && d.Category == group.Item2).ToList();
+                var defs = Unlocks.All.Where(d => d.Tracked && d.Kind == group.Item1 && d.Category == group.Item2).ToList();
                 if (defs.Count == 0) continue;
                 var head = group.Item1 == UnlockKind.Title ? $"{group.Item2} titles" : $"{group.Item2} ribbons";
                 var headCol = group.Item2 == "BDF" ? new Color(0.45f, 0.62f, 0.9f) : group.Item2 == "PALA" ? new Color(0.9f, 0.4f, 0.4f) : UIKit.Text;
@@ -843,7 +844,6 @@ namespace PilotProfile
             UIKit.Size(prog.gameObject, 360, 26);
             UIKit.Layout<HorizontalLayoutGroup>(prog.gameObject, 0);
             if (secret) UIKit.Bar(prog, 0, UIKit.Track, 26, "Hidden");
-            else if (!d.Tracked) UIKit.Bar(prog, 0, UIKit.Track, 26, "Tracking coming soon");
             else if (tier >= d.Tiers.Length && d.Id != "recruit") UIKit.Bar(prog, 1, UIKit.Good, 26, d.Kind == UnlockKind.Title ? "Unlocked" : "Max tier");
             else if (d.Id == "recruit") UIKit.Bar(prog, 1, UIKit.Good, 26, "Unlocked");
             else
@@ -995,7 +995,7 @@ namespace PilotProfile
             Line("Top speed (km/h)", a.topSpeed * 3.6f, b.topSpeed * 3.6f, "N0");
             Line("Mastery", a.Mastery, b.Mastery, "0");
             Line("Top weapon", 0, 0, "", true, Top(a), Top(b));
-            UIKit.Label(card, "Amber = better.", 13, UIKit.Muted);
+            UIKit.Label(card, "The better value is shown in amber.", 13, UIKit.Muted);
         }
 
         void Customise(Transform c)
@@ -1117,7 +1117,7 @@ namespace PilotProfile
                     Plugin.Instance.SaveNow(); BuildHeader(); ShowTab(TabCustomise);
                     Plugin.Instance.ShowMessage($"Prestige {S.prestige}\nBack to {Unlocks.Ranks[0].name}, with a ★ to show for it");
                 }, 300, 44);
-                UIKit.Size(UIKit.Label(prow, "Resets your rank to Pilot Officer and adds a prestige star. Stats, titles and ribbons are kept.", 14, UIKit.Muted).gameObject, flexW: 1);
+                UIKit.Size(UIKit.Label(prow, $"Resets your rank to {Unlocks.Ranks[0].name} and adds a prestige star. Stats, titles and ribbons are kept.", 14, UIKit.Muted).gameObject, flexW: 1);
             }
             for (int i = 0; i < Unlocks.Ranks.Length; i++)
             {
@@ -1147,7 +1147,7 @@ namespace PilotProfile
                 string was = ranks[i].name;
                 // Only rebuild when the name really changed, so clicking + or - after a box still works.
                 UIKit.TextInput(row, was, 32, v => { if ((v ?? "").Trim() == was) return; Unlocks.SetCustomRank(idx, v); BuildHeader(); ShowTab(TabCustomise); }, 360, 34);
-                UIKit.Size(UIKit.Label(row, i == current ? $"{ranks[i].points} pts   · your rank" : $"{ranks[i].points} pts", 14,
+                UIKit.Size(UIKit.Label(row, i == current ? $"{ranks[i].points} pts   ·   Your rank" : $"{ranks[i].points} pts", 14,
                     i == current ? UIKit.Amber : UIKit.Muted).gameObject, w: 200);
                 var add = UIKit.GameButton(row, "+", () => { Unlocks.AddCustomRank(idx); BuildHeader(); ShowTab(TabCustomise); }, 44, 34);
                 add.interactable = ranks.Length < Unlocks.MaxCustomRanks;
@@ -1168,7 +1168,7 @@ namespace PilotProfile
         {
             var p = Plugin.Instance;
             var card = Card(c, "Settings");
-            UIKit.Label(card, "Saved to BepInEx/config/com.nomgen.pilotprofile.cfg straight away.", 14, UIKit.Muted);
+            UIKit.Label(card, "Changes are saved straight away.", 14, UIKit.Muted);
             void Toggle(string label, BepInEx.Configuration.ConfigEntry<bool> e, string tip)
             {
                 var row = UIKit.Row(card, 40, 10);
@@ -1198,8 +1198,8 @@ namespace PilotProfile
             Toggle("Multi-kill pop-ups", p.MultiKillPopups, "Double kill, triple kill and so on.");
             Toggle("After-action report", p.ShowReport, "Sortie summary window when a sortie ends.");
             Toggle("Record flight map", p.FlightMap, "Saves your flight path for the map in LOG. Only the last 10 sorties are kept.");
-            Toggle("Pop-ups at the bottom of the screen", p.ToastsAtBottom, "Off = near the top.");
-            Toggle("Count combat in Free Flight", p.CountFreeFlight, "Off = Free Flight counts flight stats only.");
+            Toggle("Pop-ups at the bottom of the screen", p.ToastsAtBottom, "When off, pop-ups show near the top.");
+            Toggle("Count combat in Free Flight", p.CountFreeFlight, "When off, Free Flight counts flight stats only.");
 
             void Hours(string label, BepInEx.Configuration.ConfigEntry<float> e)
             {
@@ -1235,7 +1235,7 @@ namespace PilotProfile
                     UIKit.Size(UIKit.Label(row, e.detail, 14, UIKit.Muted).gameObject, flexW: 1);
                     if (!e.ok) continue;
                     string file = e.file;
-                    UIKit.GameButton(row, _confirmRestore == file ? "Sure? Load" : "Load", () =>
+                    UIKit.GameButton(row, _confirmRestore == file ? "Confirm load" : "Load", () =>
                     {
                         if (_confirmRestore != file) { _confirmRestore = file; ShowTab(TabCustomise); return; }
                         _confirmRestore = null;
@@ -1244,7 +1244,7 @@ namespace PilotProfile
                             ProfileFiles.Restore(file, out var msg);
                             Plugin.Instance.ShowMessage(msg);
                         }
-                        catch (Exception ex) { Plugin.Instance.ShowMessage($"Couldn't load it: {ex.Message}"); }
+                        catch (Exception ex) { Plugin.Instance.ShowMessage($"Couldn't load the file: {ex.Message}"); }
                         BuildHeader(); ShowTab(TabCustomise);
                     }, 170, 36);
                 }
@@ -1293,7 +1293,7 @@ namespace PilotProfile
             var row = UIKit.Row(card, 30, 6);
             row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
             UIKit.Size(UIKit.Label(row, $"Finish all 5 for the {theme.name} badge.   Badges:", 14, UIKit.Muted).gameObject, w: 420);
-            if (S.eventBadges.Count == 0) UIKit.Size(UIKit.Label(row, "none yet", 14, UIKit.Muted).gameObject, w: 120);
+            if (S.eventBadges.Count == 0) UIKit.Size(UIKit.Label(row, "None yet", 14, UIKit.Muted).gameObject, w: 120);
             foreach (var b in S.eventBadges)
             {
                 var parts = b.Split('|');
@@ -1376,7 +1376,7 @@ namespace PilotProfile
                 Dot(root, P(marks[i + 1], marks[i + 2]), marks[i] == 2 ? 16f : 11f, col, what);
             }
             UIKit.Label(card, $"Green: start   White: end   Amber: kill   Orange: damage   Red: lost   ·   grid {step / 10f:0} km   ·   north is up" +
-                (hasMap ? "" : "   ·   no terrain yet: it appears once you've flown on this map with v1.4"), 13, UIKit.Muted);
+                (hasMap ? "" : "   ·   No terrain picture yet: it appears after your next flight on this map"), 13, UIKit.Muted);
         }
 
         static void Line(RectTransform parent, Vector2 a, Vector2 b, float width, Color col)
